@@ -34,6 +34,10 @@ class FakeFlac:
         return self.tags.get(key.upper(), [])
     def __setitem__(self, key, value):
         self.tags[key.upper()] = list(value)
+    def __contains__(self, key):
+        return key.upper() in self.tags
+    def __delitem__(self, key):
+        del self.tags[key.upper()]
     def save(self):
         self.path.write_text(json.dumps(self.tags, sort_keys=True))
 
@@ -679,3 +683,38 @@ def test_revision_blocks_loose_evidence_without_moving_live_archive(fixture):
     assert audio.read_bytes() == b"legacy failed audio"
     assert {name: (old / name).read_bytes() for name in original} == original
     assert not revision.operations()["items"]
+
+
+def test_reviewed_work_removal_preserves_original_and_identity(fixture, monkeypatch):
+    _, old, _, lookup = fixture
+    manifest_path = old / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    target = old / manifest["files"][0]["filename"]
+    tags = json.loads(target.read_text())
+    tags.update({"WORK": ["Song"], "MUSICBRAINZ_WORKID": ["work-1"], "COMPOSER": ["Composer"]})
+    target.write_text(json.dumps(tags))
+    original = target.read_bytes()
+    manifest["files"][0]["sha256"] = _digest(target)
+    manifest_path.write_text(json.dumps(manifest))
+    def provider(*args):
+        result = lookup(*args)
+        result["matched_media"][0]["tracks"][0]["work_details"] = [
+            {"id": "work-1", "title": "Song", "type": "Song", "parents": []}]
+        return result
+    monkeypatch.setattr(scanner, "lookup_release_medium", provider)
+    pending = scanner.scan("work", str(old), lookup=provider)["pending"]
+    assert len(pending) == 1 and pending[0]["field"] == "WORK" and pending[0]["after"] == []
+    scanner.decide(pending[0]["fingerprint"], "accept", lookup=provider)
+    assert target.read_bytes() == original
+    plan = revision.preview(str(old))
+    done = revision.apply(str(old), plan["fingerprint"], "APPLY_VERIFIED_ARCHIVE_REVISION")
+    current = Path(done["archive_path"])
+    revised = FakeFlac(current / target.name)
+    assert "WORK" not in revised
+    assert revised.get("MUSICBRAINZ_WORKID") == ["work-1"]
+    assert revised.get("COMPOSER") == ["Composer"]
+    assert (Path(done["original_retained_at"]) / target.name).read_bytes() == original
+    updated = json.loads((current / "manifest.json").read_text())
+    assert updated["revision"]["work_display_removals"][0]["field"] == "WORK"
+    assert updated["files"][0]["streaminfo_audio_md5"] == format(MD5, "032x")
+    assert scanner.scan("work", str(current), lookup=provider)["detected"] == 0
