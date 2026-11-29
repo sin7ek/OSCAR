@@ -2401,11 +2401,21 @@ async function showArchiveProposals(){
  box.replaceChildren();
  const status=document.createElement('p');status.textContent=data.count+' pending metadata proposal(s).';
  box.append(status);
+ const workSelection=[];
+ const batch=document.createElement('button');batch.type='button';batch.textContent='Approve selected WORK removals (approval only)';batch.disabled=true;box.append(batch);
+ const selectAll=document.createElement('button');selectAll.type='button';selectAll.textContent='Select first 100 displayed WORK removals';box.append(selectAll);
+ function selectedWork(){return workSelection.filter(x=>x.check.checked).map(x=>x.fingerprint)}
+ function refreshWork(){const n=selectedWork().length;batch.disabled=!n||n>100;batch.textContent='Approve '+n+' selected WORK removals (approval only)'}
+ selectAll.onclick=()=>{workSelection.forEach((x,i)=>{x.check.checked=i<100});refreshWork()};
+ batch.onclick=async()=>{const ids=selectedWork();if(!ids.length||ids.length>100||!window.confirm('Approve '+ids.length+' selected WORK removals? No FLAC files will change.'))return;
+ const auth=requestAuthHeaders('Approve selected work removals');if(!auth)return;batch.disabled=true;
+ try{const resp=await fetch('/api/collection/archive-metadata/accept-work-batch',{method:'POST',headers:{'Content-Type':'application/json',...auth},body:JSON.stringify({fingerprints:ids})});const out=await resp.json();if(!resp.ok)throw Error(out.detail||'Batch refused');await showArchiveProposals()}catch(error){status.textContent='No batch approval confirmed: '+error.message;refreshWork()}};
  for(const item of data.items){
   const article=document.createElement('section');
   const heading=document.createElement('strong');
   heading.textContent=(item.scope==='track'?'Track '+item.track:'Album')+' · '+item.field;
   article.append(heading);
+  if(item.scope==='track'&&['WORK','MOVEMENT','MOVEMENTNUMBER','MOVEMENTTOTAL','SHOWMOVEMENT'].includes(item.field)&&Array.isArray(item.after)&&!item.after.length){const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+item.field+' track '+item.track+' '+item.archive_path);check.onchange=refreshWork;workSelection.push({check,fingerprint:item.fingerprint});article.prepend(check)}
   const values=document.createElement('p');
   const source={discogs:'Discogs',archive_profile:'Classical publishing profile'}[item.source]||'MusicBrainz';
   values.textContent='Archive: '+JSON.stringify(item.before)+' · '+source+': '+JSON.stringify(item.after);
