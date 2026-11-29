@@ -121,3 +121,20 @@ def test_recursive_work_lookup_and_failure():
     data["c"]["relations"] = [rel("a", "Song")]
     assert enrich_work({"id": "a"}, data.get)["hierarchy_status"] == "incomplete"
     assert enrich_work({"id": "missing"}, data.get)["hierarchy_status"] == "incomplete"
+
+
+def test_medium_enrichment_reuses_work_lookup_and_respects_budget():
+    from oscar.boxsets import enrich_medium_works
+    first = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    calls = []
+    def fetch(request, **kwargs):
+        identity = request.full_url.split("/work/")[1].split("?")[0]
+        calls.append(identity)
+        return {"id": identity, "type": "Song", "relations": []}
+    tracks = [{"number": str(i), "work_details": [{"id": identity, "title": "Song"}]}
+              for i, identity in enumerate([first, first, second], 1)]
+    result = {"matched_media": [{"tracks": tracks}]}
+    enrich_medium_works(result, fetch=fetch, budget=1)
+    assert calls == [first]
+    assert [t["work_details"][0]["hierarchy_status"] for t in tracks] == ["complete", "complete", "incomplete"]
