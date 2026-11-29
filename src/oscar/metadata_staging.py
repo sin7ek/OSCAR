@@ -19,6 +19,7 @@ from oscar import ripping, verification
 from oscar.pressing_evidence import observed_matrix
 from oscar.boxsets import RELEASE_ID, lookup_release_medium
 from oscar.musicbrainz import MusicBrainzError
+from oscar.work_hierarchy import classify_work_display
 
 _LOCK = threading.Lock()
 _JOBS = {}
@@ -124,15 +125,22 @@ def _track_data(track, position, total, disc_number, disc_total, album):
         tag["PERFORMER"] = list(dict.fromkeys(
             p["name"] + (" (" + p["role"] + ")" if p.get("role") else "")
             for p in performers if p.get("name")))
+    classical_context = (any(str(g).casefold() == "classical" for g in album.get("genres") or [])
+                         or any(p.get("role") in {"conductor", "orchestra", "performing orchestra"}
+                                for p in performers))
+    work_display = classify_work_display(works, classical_context=classical_context)
     if works:
         tag["MUSICBRAINZ_WORKID"] = list(dict.fromkeys(w["id"] for w in works if w.get("id")))
-        tag["WORK"] = list(dict.fromkeys(w["title"] for w in works if w.get("title")))
-        parent = [p["title"] for w in works for p in (w.get("parents") or []) if p.get("title")]
-        if parent:
-            tag["GROUPING"] = list(dict.fromkeys(parent))
+        if work_display["display"]:
+            titles = list(dict.fromkeys(w["title"] for w in works if w.get("title")))
+            if titles:
+                tag["WORK"] = titles
+            parent = [p["title"] for w in works for p in (w.get("parents") or []) if p.get("title")]
+            if parent:
+                tag["GROUPING"] = list(dict.fromkeys(parent))
     return {"number": position, "length_ms": track.get("length_ms"), "original_file": f"audio/{position:02d} - Unknown track.flac",
             "tags": tag, "composers": composers, "performers": performers,
-            "works": works, "provenance": "musicbrainz_explicit_release_and_relationships"}
+            "works": works, "work_display": work_display, "provenance": "musicbrainz_explicit_release_and_relationships"}
 
 
 def build_preview(info, job_id, disc_id, track_count, *, operator_accepted=False, matrix_runout=None):
