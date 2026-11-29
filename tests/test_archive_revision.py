@@ -699,7 +699,7 @@ def test_reviewed_work_removal_preserves_original_and_identity(fixture, monkeypa
     def provider(*args):
         result = lookup(*args)
         result["matched_media"][0]["tracks"][0]["work_details"] = [
-            {"id": "work-1", "title": "Song", "type": "Song", "parents": []}]
+            {"id": "work-1", "title": "Song", "type": "Song", "parents": [], "hierarchy_status": "complete"}]
         return result
     monkeypatch.setattr(scanner, "lookup_release_medium", provider)
     pending = scanner.scan("work", str(old), lookup=provider)["pending"]
