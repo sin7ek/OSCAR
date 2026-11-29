@@ -196,6 +196,7 @@ input[type=number]{width:120px}button{background:#bfd5ff;color:#091b35;border:0;
 <button type="button" id="archive-revision-preview">Preview approved archive migration for selected album</button>
 <button type="button" id="archive-revision-operations">View archive revision history and recovery status</button>
 <button type="button" id="archive-boxset-metadata-preview">Preview coordinated multidisc metadata update (read-only)</button>
+<button type="button" id="archive-boxset-work-preview">Preview coordinated multidisc WORK correction (read-only)</button>
 <button type="button" id="archive-boxset-history">View multidisc revision history / recovery</button>
 <p>Verify checks new and original FLACs, manifests, CUE/source evidence and Collection. Clean permanently removes only the verified retained original of one operation, destroys OSCAR's internal rollback, and requires OSCAR_ENABLE_ARCHIVE_HISTORY_CLEANUP=1 plus an independent backup and double confirmation. Prefer excluding hidden archive history from media-server scans. Never Clean if you need the original archive for recovery.</p>
 <div id="archive-revision-output" aria-live="polite"></div>
@@ -2673,8 +2674,7 @@ async function showArchiveRevisionOperations(){
   }
  }catch(error){out.textContent='Revision journal: '+error.message}
 }
-async function previewCoordinatedBoxset(){
- const field="METADATA";
+async function previewCoordinatedBoxset(field="METADATA"){
  const out=document.getElementById('archive-revision-output');
  const selected=document.getElementById('archive-scan-album');
  const release=selected.selectedOptions[0]?.dataset.releaseId;
@@ -2708,7 +2708,7 @@ async function previewCoordinatedBoxset(){
     const item=document.createElement('li');
     const before=values.before.join('; ')||'(missing)';
     item.textContent=name+' · '+before+
-     (['needs_operator_approval','approved_for_review'].includes(values.status)?' → '+values.after.join('; '):'')+
+     (['needs_operator_approval','approved_for_review'].includes(values.status)?' → '+(values.after.join('; ')||'(remove tag)'):'')+
      ' · '+descriptions[values.status];
     fields.append(item);
    }
@@ -2716,7 +2716,7 @@ async function previewCoordinatedBoxset(){
   }
   if(data.disc_reviews.some(disc=>Object.values(disc.metadata).some(value=>value.status==='needs_operator_approval'))){
    const p=document.createElement('p');
-   p.textContent='Scan Collection for metadata additions or changes, then accept each proposed field on each affected disc before applying it to the set.';
+   p.textContent=field==='WORK'?'Run Audit WORK display tags, then approve each affected track before applying the group revision.':'Scan Collection for metadata additions or changes, then accept each proposed field on each affected disc before applying it to the set.';
    out.append(p);
   }
   if(data.apply_supported){
@@ -2754,7 +2754,8 @@ async function previewCoordinatedBoxset(){
   }
  }catch(error){out.textContent='Read-only boxset preview blocked: '+error.message}
 }
-document.getElementById('archive-boxset-metadata-preview').onclick=previewCoordinatedBoxset;
+document.getElementById('archive-boxset-metadata-preview').onclick=()=>previewCoordinatedBoxset();
+document.getElementById('archive-boxset-work-preview').onclick=()=>previewCoordinatedBoxset('WORK');
 document.getElementById('archive-boxset-history').onclick=async()=>{
  const out=document.getElementById('archive-revision-output');
  const headers=requestAuthHeaders('Boxset migration journal');if(!headers)return;
