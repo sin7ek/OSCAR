@@ -170,6 +170,7 @@ input[type=number]{width:120px}button{background:#bfd5ff;color:#091b35;border:0;
 </details>
 <button type="button" id="archive-scan-additions">Scan archive for metadata additions</button>
 <button type="button" id="archive-scan-changes">Scan archive for metadata changes</button>
+<button type="button" id="archive-scan-work">Audit WORK display tags</button>
 <details class="oscar-advanced"><summary>Genre evidence — source comparison (read-only)</summary>
 <p>Compare MusicBrainz release/release-group genre votes and optionally a catalog-matched Discogs CD release. Reported agreement is not the statistical probability of correctness. This does not modify tags, publication evidence or Collection.</p>
 <label for="genre-evidence-discogs">Discogs release ID (optional; exact catalog and CD required)</label>
@@ -2836,7 +2837,7 @@ document.getElementById('archive-revision-preview').onclick=async()=>{
    'Catalog number: '+(plan.catalog_number||'(none)'),
    ...plan.accepted_changes.map(item=>
     (item.scope==='track'?'Track '+item.track+' · ':'')+item.field+' · '+
-    (item.before.join('; ')||'(missing)')+' → '+item.after.join('; ')+
+    (item.before.join('; ')||'(missing)')+' → '+(item.after.join('; ')||'(remove tag)')+
     (item.source_url?' · '+item.source_url:'')),
    'Tracks: '+plan.track_count,
    'Original publication: '+plan.original_publish_id,
@@ -2932,6 +2933,7 @@ async function runArchiveBulkScan(mode){
 }
 document.getElementById('archive-scan-additions').onclick=()=>runArchiveBulkScan('additions');
 document.getElementById('archive-scan-changes').onclick=()=>runArchiveBulkScan('changes');
+document.getElementById('archive-scan-work').onclick=()=>runArchiveBulkScan('work');
 document.getElementById('archive-scan-one-additions').onclick=()=>runArchiveScan('additions');
 document.getElementById('archive-scan-one-changes').onclick=()=>runArchiveScan('changes');
 document.getElementById('archive-scan-review').onclick=async()=>{
