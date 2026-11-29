@@ -82,7 +82,11 @@ def test_mistral_uses_only_identifiable_original_excerpts(monkeypatch):
         ]}
 
     monkeypatch.setattr(web, "_post", post)
-    result = web.preview({"artist": "Nessa Barrett", "title": "Tough Love"}, "mistral")
+    identity = {"artist": "Nessa Barrett", "title": "Tough Love"}
+    result = web.preview(identity, "hosted")
+    assert result["provider"] == "hosted"
+    assert result["backend"] == "mistral"
+    assert web.preview(identity, "mistral") == {**result, "provider": "mistral"}
     assert len(result["claims"]) == 1
     assert result["claims"][0]["original_genre"] == "art-pop"
     assert result["claims"][0]["url"] == row["url"]
@@ -109,4 +113,8 @@ def test_web_api_requires_auth_and_opt_in(monkeypatch):
     assert response.status_code == 200
     assert response.json()["provider"] == "mistral"
     assert response.json()["musicbrainz_release_id"] == "release-id"
-    assert 'id="web-genre-preview"' in client.get("/").text
+    response = client.post(path, json={**body, "provider": "hosted"}, headers=headers)
+    assert response.status_code == 200 and response.json()["provider"] == "hosted"
+    html = client.get("/").text
+    assert 'id="web-genre-preview"' in html
+    assert '<option value="hosted">Hosted API</option>' in html

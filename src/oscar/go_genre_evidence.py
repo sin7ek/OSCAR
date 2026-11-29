@@ -20,8 +20,9 @@ class GenreReviewError(ValueError):
 
 
 def provider():
-    value = os.environ.get("OSCAR_GO_WEB_GENRE_PROVIDER")
-    return value if web_genre_evidence.enabled() and value in {"local", "mistral"} else None
+    if not web_genre_evidence.enabled():
+        return None
+    return web_genre_evidence.provider_route(os.environ.get("OSCAR_GO_WEB_GENRE_PROVIDER"))
 
 
 def _eligible(workflow, release_id):
@@ -75,6 +76,8 @@ def _search(review_id, identity, backend, mode):
     try:
         report = web_genre_evidence.preview(identity, backend)
         claims = report["claims"][:40]
+        if service := report.get("backend"):
+            claims = [{**claim, "backend": service} for claim in claims]
         state = "ready" if any(x["scope"] == "album" for x in claims) else (
             "unavailable" if report["status"] == "analysis_unavailable" else "empty")
     except web_genre_evidence.WebGenreError:
@@ -176,6 +179,7 @@ def enrich(plan, state):
             "genre": genre, "original_genre": item["original_genre"],
             "evidence": item["evidence"], "url": item["url"],
             "provider": state["provider"], "decision": state["status"],
+            **({"backend": item["backend"]} if item.get("backend") else {}),
             "decided_at": state["decided_at"],
         })
     if not applied:

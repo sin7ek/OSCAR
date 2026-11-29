@@ -511,9 +511,10 @@ def render_sources(plan, release_match_status, *, published_files=None):
         if genre_source_url := provenance.get("genre_source_url"):
             lines.append(f"Genre source release: {genre_source_url}")
     for genre in provenance.get("web_genre_evidence", []):
+        provider = genre.get("backend") or genre["provider"]
         lines.extend([
             f"Web genre: {genre['original_genre']} → GENRE={genre['genre']}",
-            f"  Decision: {genre['decision']} · {genre['provider']} · {genre['decided_at']}",
+            f"  Decision: {genre['decision']} · {provider} · {genre['decided_at']}",
             f"  Source: {genre['url']}",
             f"  Evidence: {genre['evidence']}",
         ])

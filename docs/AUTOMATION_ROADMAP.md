@@ -22,7 +22,7 @@ Review provides prefilled handoffs from a verified rip to metadata preview, tagg
 
 ### Web genre proposals in Go!
 
-Set `OSCAR_ENABLE_WEB_GENRE_EVIDENCE=1` and `OSCAR_GO_WEB_GENRE_PROVIDER=local` (SearXNG/Ollama) or `mistral` (hosted API). The [provider settings](GENRE_EVIDENCE_V1.md#optional-web-evidence-preview) are shared with Collection. Leaving the Go! provider unset keeps web lookup out of rip jobs.
+Set `OSCAR_ENABLE_WEB_GENRE_EVIDENCE=1` and `OSCAR_GO_WEB_GENRE_PROVIDER=local` (SearXNG/Ollama) or `hosted` (currently backed by Mistral). Existing configurations using `mistral` still work. The [provider settings](GENRE_EVIDENCE_V1.md#optional-web-evidence-preview) are shared with Collection. Leaving the Go! provider unset keeps web lookup out of rip jobs.
 
 - Best Guess starts a background search after release selection. Only recognized genre names with clear wording tying them to the album are eligible for automatic inclusion. Model-only claims stay outside automatic tags.
 - Semi Automatic starts the search after release acceptance. Review album proposals with their source excerpts in Go! and select any to add. **Continue without web genres** can also skip a running lookup. The selected genres augment the existing MusicBrainz or Discogs genres.

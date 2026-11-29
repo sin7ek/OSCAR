@@ -181,7 +181,7 @@ input[type=number]{width:120px}button{background:#bfd5ff;color:#091b35;border:0;
 <label for="web-genre-provider">Optional web genre search</label>
 <select id="web-genre-provider">
  <option value="local">SearXNG + local Ollama</option>
- <option value="mistral">Hosted Mistral API</option>
+ <option value="hosted">Hosted API</option>
 </select>
 <p>Web search sends the selected album's public metadata to the chosen search provider.</p>
 <button type="button" id="web-genre-preview">Search web genres (read-only)</button>
@@ -2502,7 +2502,8 @@ webGenreButton.onclick=async()=>{
   if(!response.ok)throw new Error(report.detail||'Web genre search failed');
   const summary=document.createElement('p');
   summary.textContent=report.album.artist+' — '+report.album.title+' · '+
-   report.excerpts_checked+' excerpts checked';
+   report.excerpts_checked+' excerpts checked'+
+   (report.backend==='mistral'?' · Mistral':'');
   output.replaceChildren(summary);
   if(report.status==='analysis_unavailable'||!report.claims.length){
    const note=document.createElement('p');
