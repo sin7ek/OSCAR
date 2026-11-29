@@ -116,7 +116,6 @@ def classify_work_display(works: list[dict], *, classical_context: bool = False)
 
 def enrich_work(work, lookup, *, max_depth=6):
     """Resolve the explicit parent graph; never interpret a failed lookup as absence."""
-    visited = set()
     def visit(node, depth, chain):
         identity = node.get("id")
         if not identity or identity in chain or depth > max_depth:
@@ -132,7 +131,6 @@ def enrich_work(work, lookup, *, max_depth=6):
                      "parents": parents, "has_parts": any(isinstance(r, dict) and r.get("type") == "parts"
                      and r.get("target-type") == "work" and r.get("direction") == "forward"
                      for r in payload["relations"])})
-        visited.add(identity)
         complete = True
         ancestors = []
         for parent in parents:
