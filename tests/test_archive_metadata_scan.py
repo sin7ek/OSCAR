@@ -272,3 +272,14 @@ def test_work_removal_requires_positive_flat_song_and_matching_identity():
     tracks[0]["work_details"][0]["type"] = "Song"
     tracks[0]["work_details"][0]["parents"] = [{"id": "parent", "title": "Suite"}]
     assert not scan._work_removal_candidates(snapshot, tracks)
+
+
+def test_work_batch_rejects_nonwork_and_is_atomic(archive):
+    album, lookup = archive
+    pending = scan.scan("additions", str(album), lookup=lookup)["pending"]
+    with pytest.raises(scan.ScanError, match="only pending explicit work removals"):
+        scan.accept_work_batch([p["fingerprint"] for p in pending], lookup=lookup)
+    assert scan.list_proposals()["count"] == len(pending)
+    assert not scan.decision_history()["events"]
+    assert TestClient(app).post("/api/collection/archive-metadata/accept-work-batch",
+        json={"fingerprints": [pending[0]["fingerprint"]]}).status_code == 403
