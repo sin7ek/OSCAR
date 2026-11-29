@@ -397,6 +397,44 @@ def test_go_step_back_preserves_copy_and_rejects_stale_actions(rig):
     assert go.advance(job_id, **new_adapters)["copy_id"] != copy_id
 
 
+def test_go_can_revisit_web_genres_and_keeps_the_accepted_edition(rig, monkeypatch):
+    from oscar import go_genre_evidence as genres
+
+    rig[1]["mode"] = "semi_automatic"
+    job_id = _finish(rig)
+    rig[2]["status"] = "checks_passed"
+    go.advance(job_id, lookup=lambda *_: {"releases": [{"id": RELEASE1}]})
+    ledger.accept_semi_release(job_id, RELEASE1, "ACCEPT_INFERRED_RELEASE")
+    monkeypatch.setattr(genres, "provider", lambda: "local")
+    with ledger._db() as db:
+        db.execute("""INSERT INTO workflow_genre_evidence
+            (job_id, release_id, base_fingerprint, review_id, provider, status, deadline, claims, selected)
+            VALUES (?, ?, ?, 'old-review', 'local', 'approved', 0, ?, '[0]')""",
+            (job_id, RELEASE1, "a" * 64, json.dumps([{"scope": "album", "genre": "Gabber"}])))
+    _, adapters = _fake_metadata_flow(job_id, RELEASE1)
+    first_copy = go.advance(job_id, **adapters)["copy_id"]
+    with pytest.raises(genres.GenreReviewError):
+        genres.reopen(job_id)
+    assert go.advance(job_id, **adapters)["action"] == "metadata_ready"
+    state = genres.reopen(job_id)
+    assert state["phase"] == "RELEASE_ACCEPTED"
+    assert state["accepted_release_id"] == RELEASE1
+    assert state["has_genre_review"] and not state["metadata_copy_id"]
+    report = genres.get(job_id, RELEASE1)
+    assert (report["status"], report["selected"]) == ("ready", [])
+    with pytest.raises(genres.GenreReviewError, match="stale"):
+        genres.decide(job_id, RELEASE1, "old-review", [])
+    genres.decide(job_id, RELEASE1, report["review_id"], [])
+    copy_id = go.advance(job_id, **adapters)["copy_id"]
+    assert first_copy != copy_id
+    assert go.advance(job_id, **adapters)["action"] == "metadata_ready"
+    ledger.reserve_archive_publish(job_id, copy_id, RELEASE1, "b" * 64, "Artist/Album")
+    with pytest.raises(genres.GenreReviewError):
+        genres.reopen(job_id)
+    with pytest.raises(ledger.WorkflowError):
+        ledger.review_action(job_id, "step_back")
+
+
 def test_go_best_guess_handoff_only_uses_snapshotted_release(rig):
     job_id = _finish(rig)
     rig[2]["status"] = "checks_passed"

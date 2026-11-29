@@ -171,6 +171,9 @@ def _view(db, job_id):
         and os.environ.get("OSCAR_ENABLE_ARCHIVE_PUBLISH") == "1")
     result["release_physically_verified"] = False
     result["can_step_back"] = _can_step_back(result)
+    result["has_genre_review"] = db.execute(
+        "SELECT 1 FROM workflow_genre_evidence WHERE job_id=?", (job_id,)
+    ).fetchone() is not None
     result["candidate_options"] = json.loads(result.get("candidate_options") or "[]")
     result["release_match_status"] = (
         "INFERRED_OPERATOR_ACCEPTED" if result.get("accepted_release_id")

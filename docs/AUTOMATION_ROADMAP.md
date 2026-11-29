@@ -22,7 +22,11 @@ Review provides prefilled handoffs from a verified rip to metadata preview, tagg
 
 In Semi Automatic Go!, edition review opens with **Compare your CD with MusicBrainz and Discogs**, even when the Disc ID lookup returns no release. Enter a printed catalog number, barcode or known Discogs release to search Discogs. Matrix and SID codes help compare variants. The results show whether Discogs ran and how many CDs it returned. Supported MusicBrainz candidates from the search can be selected for tagging after explicit approval. Saved search inputs are restored when you reopen the job. Secure offers the existing optional identifier comparison.
 
-**Step back to edition review** is available after accepting a Semi Automatic release, including after Go! finishes the tagged copy. It clears the active edition approval and genre decision and releases Go!'s reference to the tagged copy. The rip, verification and existing staging files remain on disk. The next approval produces a fresh copy for review. Go! blocks this action while tagging is active or once archive publication has been reserved.
+The Go! step bar shows **Step back** and the steps reached so far. It opens saved extraction, verification, edition, web genre and tagging details as available. During a published or running operation, earlier steps remain available for inspection. From the first step, **Step back** returns focus to RipReview.
+
+**Change edition for this rip** reopens a Semi Automatic edition approval. **Change web genre choices** reopens existing album proposals and retains the selected MusicBrainz edition. Either action releases Go!'s active tagged copy while preserving the original rip, verification and previous staging copies. The next approval prepares a fresh copy. Go! blocks changes while tagging is active or once archive publication has been reserved.
+
+On a verified Semi Automatic job with an accepted release, choose **Check or link Disc ID in MusicBrainz** in Go! or open the job in **Review**. Match the displayed CD and track count, open **Link Disc ID to CD … in MusicBrainz**, select the same medium there and confirm the edit while signed in. OSCAR prefills the saved TOC and target release. Use **Check Disc ID link** in Review to confirm the association.
 
 ### Web genre proposals in Go!
 

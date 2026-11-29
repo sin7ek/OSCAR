@@ -158,6 +158,30 @@ def decide(job_id, release_id, review_id, selected):
                                 (review_id,)).fetchone())
 
 
+def reopen(job_id):
+    """Revisit an accepted release's web genres before archive publication."""
+    backend = provider()
+    with workflow_ledger._db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        workflow = workflow_ledger._view(db, job_id)
+        if not backend or not workflow["metadata_copy_id"] or not workflow["can_step_back"]:
+            raise GenreReviewError("Genre choices can only be changed before archive publication and after tagging stops")
+        row = db.execute("SELECT * FROM workflow_genre_evidence WHERE job_id=? AND release_id=?",
+                         (job_id, workflow["accepted_release_id"])).fetchone()
+        if not row or row["provider"] != backend:
+            raise GenreReviewError("No saved genre review for the configured provider")
+        state = _view(row)
+        if not any(claim["scope"] == "album" for claim in state["claims"]):
+            raise GenreReviewError("No album genre proposals to change")
+        db.execute("""UPDATE workflow_genre_evidence SET review_id=?, status='ready',
+                   selected='[]', decided_at='' WHERE job_id=?""", (uuid.uuid4().hex, job_id))
+        db.execute("""UPDATE workflow_jobs SET metadata_copy_id='', metadata_fingerprint='',
+                   metadata_release_id='' WHERE job_id=?""", (job_id,))
+        workflow_ledger._transition(db, job_id, workflow["phase"], "RELEASE_ACCEPTED",
+                                    "operator_reopened_genres_preserved_copy_" + workflow["metadata_copy_id"])
+        return workflow_ledger._view(db, job_id)
+
+
 def enrich(plan, state):
     """Apply a saved choice to its own baseline and fingerprint the entire plan."""
     if (not state or state["status"] not in {"approved", "automatic"}
