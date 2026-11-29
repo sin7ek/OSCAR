@@ -466,3 +466,42 @@ def decision_history(limit=200):
                              JOIN metadata_proposals p ON p.fingerprint=e.fingerprint
                              ORDER BY e.id DESC LIMIT ?""", (min(500,max(1,limit)),)).fetchall()
     return {"events": [dict(x) for x in rows]}
+
+
+def accept_work_batch(fingerprints, *, lookup=None):
+    """Atomic approval of explicitly selected WORK removals, never archive writes."""
+    if (not isinstance(fingerprints, list) or not 1 <= len(fingerprints) <= 100
+            or any(not isinstance(f, str) or not _ID.fullmatch(f) for f in fingerprints)
+            or len(set(fingerprints)) != len(fingerprints)):
+        raise ScanError("Select 1 to 100 distinct proposal fingerprints")
+    if lookup is None and not musicbrainz.lookup_enabled():
+        raise ScanError("MusicBrainz lookups are disabled")
+    from oscar.boxsets import cached_release_lookup
+    provider = lookup or cached_release_lookup()
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        checked = {}
+        rows = []
+        for fp in fingerprints:
+            row = db.execute("SELECT * FROM metadata_proposals WHERE fingerprint=?", (fp,)).fetchone()
+            if (row is None or row["status"] != "pending" or row["scope"] != "track"
+                    or row["field"] not in WORK_DISPLAY_FIELDS or json.loads(row["after_json"]) != []):
+                raise ScanError("Batch accepts only pending explicit work removals")
+            path = row["archive_path"]
+            if path not in checked:
+                snap = _archive_snapshot(path)
+                candidates, source = _fresh_values(snap, provider)
+                checked[path] = (snap, candidates, source)
+            snap, candidates, source = checked[path]
+            if (snap["manifest_sha256"] != row["archive_revision"] or snap["publish_id"] != row["publish_id"]
+                    or snap["release_id"] != row["release_id"]
+                    or sum(_matches_proposal(x, row, source) for x in candidates) != 1):
+                raise ScanError("Stale archive or provider evidence; rescan before batch approval")
+            rows.append(row)
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            db.execute("UPDATE metadata_proposals SET status='accepted', decided_at=? WHERE fingerprint=?", (now, row["fingerprint"]))
+            db.execute("INSERT INTO metadata_decision_events (fingerprint,decision,happened_at,archive_revision) VALUES (?,?,?,?)",
+                       (row["fingerprint"], "accepted", now, row["archive_revision"]))
+    return {"status": "accepted", "accepted": len(rows), "archives": len(checked), "applied": False,
+            "fingerprints": fingerprints, "note": "All decisions recorded atomically. No archive files modified."}
