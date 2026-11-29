@@ -17,7 +17,7 @@ from pathlib import Path
 
 from oscar import ripping, verification
 from oscar.pressing_evidence import observed_matrix
-from oscar.boxsets import RELEASE_ID, lookup_release_medium
+from oscar.boxsets import RELEASE_ID, lookup_release_medium, enrich_medium_works
 from oscar.musicbrainz import MusicBrainzError
 from oscar.work_hierarchy import classify_work_display
 
@@ -225,6 +225,9 @@ def preview(job_id, release_id, *, lookup=lookup_release_medium, operator_accept
     disc_id = state.get("disc_id") or json.loads((directory / "plan.json").read_text())["disc_id"]
     count = report["expected_tracks"]
     info = lookup(release_id, disc_id, count)
+    # Enrichment is bounded and read-only; injected offline lookups retain their evidence.
+    if lookup is lookup_release_medium:
+        info = enrich_medium_works(info)
     if info.get("status") == "exact_disc_id_and_track_count":
         from oscar.genre_evidence import discogs_fallback
         genres, source_url = discogs_fallback(info)
