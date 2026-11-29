@@ -107,3 +107,17 @@ def test_work_type_identity_and_standalone_classical():
     works = work_details(rec)
     assert works[0]["type_id"] == "fixture-type-id"
     assert classify_work_display(works)["display"] is True
+
+
+def test_recursive_work_lookup_and_failure():
+    from oscar.work_hierarchy import enrich_work, classify_work_display
+    data = {"a": {"id": "a", "type": "Song", "relations": [rel("b", "Cycle")]},
+            "b": {"id": "b", "relations": [rel("c", "Whole")]},
+            "c": {"id": "c", "relations": []}}
+    resolved = enrich_work({"id": "a"}, data.get)
+    assert resolved["hierarchy_status"] == "complete"
+    assert resolved["ancestor_ids"] == ["b", "c"]
+    assert classify_work_display([resolved])["display"]
+    data["c"]["relations"] = [rel("a", "Song")]
+    assert enrich_work({"id": "a"}, data.get)["hierarchy_status"] == "incomplete"
+    assert enrich_work({"id": "missing"}, data.get)["hierarchy_status"] == "incomplete"
