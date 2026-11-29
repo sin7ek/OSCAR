@@ -104,9 +104,44 @@ def classify_work_display(works: list[dict], *, classical_context: bool = False)
     work = works[0]
     if len(work.get("parents") or []) == 1:
         return {"status": "structured", "display": True}
+    if work.get("has_parts"):
+        return {"status": "structured", "display": True}
     kind = str(work.get("type") or "").strip().casefold()
     if kind in _CLASSICAL_TYPES or classical_context:
         return {"status": "classical_standalone", "display": True}
-    if kind == "song":
+    if kind == "song" and work.get("hierarchy_status") != "incomplete":
         return {"status": "flat_song", "display": False}
     return {"status": "unresolved", "display": False}
+
+
+def enrich_work(work, lookup, *, max_depth=6):
+    """Resolve the explicit parent graph; never interpret a failed lookup as absence."""
+    visited = set()
+    def visit(node, depth, chain):
+        identity = node.get("id")
+        if not identity or identity in chain or depth > max_depth:
+            return False, []
+        try:
+            payload = lookup(identity)
+        except (ValueError, RuntimeError, OSError):
+            return False, []
+        if not isinstance(payload, dict) or payload.get("id") != identity or not isinstance(payload.get("relations"), list):
+            return False, []
+        parents = parent_works(payload)
+        node.update({"type": payload.get("type"), "type_id": payload.get("type-id"),
+                     "parents": parents, "has_parts": any(isinstance(r, dict) and r.get("type") == "parts"
+                     and r.get("target-type") == "work" and r.get("direction") == "forward"
+                     for r in payload["relations"])})
+        visited.add(identity)
+        complete = True
+        ancestors = []
+        for parent in parents:
+            ok, further = visit(parent, depth + 1, chain | {identity})
+            complete = complete and ok
+            ancestors.extend([parent["id"], *further])
+        return complete, list(dict.fromkeys(ancestors))
+    result = dict(work)
+    complete, ancestors = visit(result, 0, set())
+    result["hierarchy_status"] = "complete" if complete else "incomplete"
+    result["ancestor_ids"] = ancestors
+    return result
