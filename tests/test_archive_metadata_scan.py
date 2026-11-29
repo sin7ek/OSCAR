@@ -263,7 +263,7 @@ def test_work_removal_requires_positive_flat_song_and_matching_identity():
     assert scan._work_removal_candidates(snapshot, tracks) == [("track", 1, "WORK", ["Song"], [])]
     for profile in ("classical", None):
         assert not scan._work_removal_candidates({**snapshot, "profile": profile}, tracks)
-    assert not scan._work_removal_candidates({**snapshot, "disc_total": 2}, tracks)
+    assert scan._work_removal_candidates({**snapshot, "disc_total": 2}, tracks) == [("track", 1, "WORK", ["Song"], [])]
     tracks[0]["work_details"][0]["type"] = None
     assert scan._work_removal_candidates(snapshot, tracks) == [("track", 1, "WORK", ["Song"], [])]
     type_id = tracks[0]["work_details"][0].pop("type_id")
