@@ -652,3 +652,44 @@ def test_group_blocks_loose_audio_before_promoting_disc(prepared, monkeypatch):
         engine.apply(RELEASE, plan["fingerprint"], "APPLY_COORDINATED_BOXSET_REVISION", lookup=lookup)
     assert failed.exists()
     assert all(path.exists() for path in paths.values())
+
+
+def test_work_boxset_preview_requires_each_track_approval(prepared, monkeypatch):
+    paths, originals, lookup = prepared
+    from oscar.work_hierarchy import SONG_TYPE_ID
+    base = scan.FLAC
+    class WorkFlac(base):
+        def items(self):
+            values = dict(super().items())
+            values.update({"WORK": ["Track"], "MUSICBRAINZ_WORKID": ["work-" + str(self.n)]})
+            return values.items()
+    monkeypatch.setattr(scan, "FLAC", WorkFlac)
+    for leaf in paths.values():
+        file = leaf / "manifest.json"
+        manifest = json.loads(file.read_text())
+        manifest["profile"] = "standard"
+        file.write_text(json.dumps(manifest))
+    def provider(*args):
+        result = lookup(*args)
+        medium = result["matched_media"][0]
+        medium["tracks"][0]["work_details"] = [{"id": "work-" + str(medium["position"]),
+            "title": "Track", "type_id": SONG_TYPE_ID, "type": "Song", "parents": [], "hierarchy_status": "complete"}]
+        return result
+    monkeypatch.setenv("OSCAR_ENABLE_BOXSET_ARCHIVE_REVISIONS", "1")
+    first = scan.scan("work", str(paths[4]), lookup=provider)["pending"][0]
+    scan.decide(first["fingerprint"], "accept", lookup=provider)
+    second = scan.scan("work", str(paths[6]), lookup=provider)["pending"][0]
+    plan = boxset.preview(RELEASE, lookup=provider, field="WORK")
+    assert not plan["apply_supported"]
+    scan.decide(second["fingerprint"], "accept", lookup=provider)
+    plan = boxset.preview(RELEASE, lookup=provider, field="WORK")
+    assert plan["apply_supported"]
+    assert plan["active_fields"] == ["WORK"]
+    for disc in plan["disc_reviews"]:
+        change = disc["metadata"]["track 1: WORK"]
+        assert change["scope"] == "track" and change["after"] == []
+    from oscar.archive_revision_boxset_apply import _entries
+    entries = _entries(plan, "a" * 32)
+    assert len(entries) == 2
+    assert all(e["changes"][0]["track"] == 1 for e in entries)
+    assert all((leaf / "01 - Track.flac").read_bytes() == originals[n][0] for n, leaf in paths.items())
