@@ -45,6 +45,8 @@ def work_details(recording: dict) -> list[dict]:
             "id": child["id"],
             "title": child.get("title"),
             "relationship": rel.get("type"),
+            "type": child.get("type"),
+            "type_id": child.get("type-id"),
             "parents": parent_works(child),
         }
         if obj not in works:
@@ -79,3 +81,32 @@ def group_tracks(tracks: list[dict]) -> list[dict]:
             "track_titles": [track.get("title")],
         })
     return sections
+
+
+# Explicit composition types, not album genre or title heuristics. Unknown
+# provider types are kept as evidence and never silently classified as songs.
+_CLASSICAL_TYPES = frozenset({"symphony", "sonata", "concerto", "opera", "ballet",
+    "suite", "oratorio", "cantata", "mass", "requiem", "fugue", "étude", "etude",
+    "prelude", "nocturne", "string quartet", "symphonic poem", "motet"})
+
+
+def classify_work_display(works: list[dict], *, classical_context: bool = False) -> dict:
+    """Conservative first pass; preserve MBIDs even when display is suppressed.
+
+    An explicit single parent is sufficient outside classical music too. Multiple
+    linked works or parents require review rather than a guessed grouping.
+    Type IDs are retained alongside provider labels; unknown IDs are not guessed.
+    """
+    if not works:
+        return {"status": "no_work", "display": False}
+    if len(works) != 1 or len(works[0].get("parents") or []) > 1:
+        return {"status": "ambiguous", "display": classical_context}
+    work = works[0]
+    if len(work.get("parents") or []) == 1:
+        return {"status": "structured", "display": True}
+    kind = str(work.get("type") or "").strip().casefold()
+    if kind in _CLASSICAL_TYPES or classical_context:
+        return {"status": "classical_standalone", "display": True}
+    if kind == "song":
+        return {"status": "flat_song", "display": False}
+    return {"status": "unresolved", "display": False}
