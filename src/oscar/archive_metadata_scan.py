@@ -253,7 +253,7 @@ def _work_removal_candidates(snapshot, tracks):
     never authorize removal. Multidisc writes require a separate coordinated
     revision implementation.
     """
-    from oscar.work_hierarchy import classify_work_display
+    from oscar.work_hierarchy import classify_work_display, SONG_TYPE_ID
     if snapshot.get("profile") != "standard" or snapshot.get("disc_total") != 1:
         return []
     result = []
@@ -270,7 +270,7 @@ def _work_removal_candidates(snapshot, tracks):
                 or tags.get("CONDUCTOR") or tags.get("ORCHESTRA")
                 or tags.get("WORK_PARENT") or tags.get("MUSICBRAINZ_WORKPARENTID")):
             continue
-        if works[0].get("hierarchy_status") != "complete":
+        if works[0].get("hierarchy_status") != "complete" or works[0].get("type_id") != SONG_TYPE_ID:
             continue
         if classify_work_display(works)["status"] != "flat_song":
             continue
