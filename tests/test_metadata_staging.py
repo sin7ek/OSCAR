@@ -346,3 +346,28 @@ def test_physical_matrix_is_an_optional_reviewed_tag(setup):
                               matrix_runout="different inscription")
     with pytest.raises(ValueError, match="one line"):
         metadata.preview(JOB, RELEASE, lookup=lookup, matrix_runout="Matrix\nNew field")
+
+
+def test_flat_song_keeps_work_identity_without_display_tag():
+    info = medium_payload()
+    track = info["matched_media"][0]["tracks"][0]
+    track["performers"] = []
+    track["title"] = "Boombastic"
+    track["work_details"] = [{"id": "song-id", "title": "Boombastic", "type": "Song", "parents": []}]
+    result = metadata.build_preview(info, JOB, DISC, 2)["tracks"][0]
+    assert result["tags"]["MUSICBRAINZ_WORKID"] == ["song-id"]
+    assert result["tags"]["COMPOSER"] == ["George Frideric Handel"]
+    assert "WORK" not in result["tags"]
+    assert "GROUPING" not in result["tags"]
+    assert result["work_display"]["status"] == "flat_song"
+
+
+def test_untyped_work_does_not_create_display_group():
+    info = medium_payload()
+    track = info["matched_media"][0]["tracks"][0]
+    track["performers"] = []
+    track["work_details"] = [{"id": "unknown", "title": "A work", "parents": []}]
+    result = metadata.build_preview(info, JOB, DISC, 2)["tracks"][0]
+    assert result["tags"]["MUSICBRAINZ_WORKID"] == ["unknown"]
+    assert "WORK" not in result["tags"]
+    assert result["work_display"]["status"] == "unresolved"
