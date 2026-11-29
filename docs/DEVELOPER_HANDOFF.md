@@ -50,3 +50,7 @@ For first-time installs, the current Compose example is a draft. The reviewed on
 See the [2026-11-29 Shaggy fixture and acceptance criteria](PROJECT_STATUS.md#pending-go-physical-identification-and-genre-review--2026-11-29). Implement the Disc identification panel, complete physical identifier capture, variant-aware matching, CTDB diagnostics and scope-aware canonical genre review with API and archive provenance. Pending implementation and Tower acceptance.
 
 The [SOURCES.txt follow-up](PROJECT_STATUS.md#sourcestxt-follow-up--observed-tower-evidence) adds four acceptance requirements: candidate-ranking explanations, verified final genre readback with per-genre provenance, actual extraction drive/firmware/offset/ripper settings, and complete available disc identifiers/TOC. Use the Boombastic report as regression evidence; preserve historical unknowns and existing publication integrity. Pending implementation, CI and Tower acceptance.
+
+## Immediate priority: work display tagging regression
+
+See [Tower audit and remaining chat findings](PROJECT_STATUS.md#workmovement-tagging-matrix-comparison-and-cover-approval--2026-11-29). Prioritize per-work MBID/type/hierarchy classification and safe reviewed archive repair, preserving classical and real nonclassical hierarchies. Follow with intelligent matrix comparison and cover approval/readback (The House 12/12 verified despite reported unchecked checkbox), alongside existing Go!/provenance backlog. No direct archive edits. Implementation and acceptance remain pending.
