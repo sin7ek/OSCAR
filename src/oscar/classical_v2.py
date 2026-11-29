@@ -146,6 +146,11 @@ def create_preview(job_id, copy_id, sections, movements=None):
         n = entry["number"]
         tags = dict(entry["tags"])
         tags.pop("GROUPING", None)
+        # Explicit classical review retains linked work titles even when the
+        # initial automatic display classification was unresolved.
+        titles = list(dict.fromkeys(w["title"] for w in entry.get("works") or [] if w.get("title")))
+        if titles:
+            tags["WORK"] = titles
         if n in by_track:
             tags["RELEASE_SECTION"] = by_track[n]
         else:
