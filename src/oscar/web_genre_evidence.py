@@ -314,18 +314,24 @@ def _mistral(identity):
     return excerpts, supported, model
 
 
+def provider_route(value):
+    """Return the public route name for a configured provider."""
+    return {"local": "local", "hosted": "hosted", "mistral": "hosted"}.get(value)
+
+
 def preview(identity, provider):
     public = {field: _text(identity.get(field), 200)
               for field in ("artist", "title", "year", "catalog_number")}
     if not public["artist"] or not public["title"]:
         raise WebGenreError("Collection artist and album title are required")
-    backend = {"local": _local, "mistral": _mistral}.get(provider)
-    if backend is None:
+    route = provider_route(provider)
+    if route is None:
         raise WebGenreError("Unknown web genre provider")
-    excerpts, model_claims, model = backend(public)
+    backend, search = ("searxng_ollama", _local) if route == "local" else ("mistral", _mistral)
+    excerpts, model_claims, model = search(public)
     claims = _verified(public, excerpts, model_claims)
     return {
-        "provider": provider, "model": model, "album": public,
+        "provider": provider, "backend": backend, "model": model, "album": public,
         "status": "analysis_unavailable" if model_claims is None else
                   "evidence_found" if claims else "no_evidence",
         "excerpts_checked": len(excerpts), "claims": claims,

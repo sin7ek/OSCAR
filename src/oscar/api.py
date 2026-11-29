@@ -1187,7 +1187,7 @@ def preview_archive_genre_evidence(body: GenreEvidencePreviewRequest, request: R
 
 class WebGenreEvidenceRequest(BaseModel):
     archive_path: str = Field(min_length=5, max_length=2048)
-    provider: str = Field(default="local", pattern=r"^(local|mistral)$")
+    provider: str = Field(default="local", pattern=r"^(local|hosted|mistral)$")
 
 
 @app.post("/api/collection/genre-evidence/web-preview")

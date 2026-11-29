@@ -879,3 +879,13 @@ def test_web_genres_use_saved_release_and_mode(rig, monkeypatch, mode):
     if mode != "secure":
         assert len(started) == 1 and started[0]["web_genre_review"]["review_id"] == state["review_id"]
     assert len(observations) == 1
+
+
+@pytest.mark.parametrize("value,expected", [("local", "local"), ("hosted", "hosted"),
+                                           ("mistral", "hosted"), ("web", None)])
+def test_go_genre_provider_route(monkeypatch, value, expected):
+    from oscar import go_genre_evidence
+
+    monkeypatch.setenv("OSCAR_ENABLE_WEB_GENRE_EVIDENCE", "1")
+    monkeypatch.setenv("OSCAR_GO_WEB_GENRE_PROVIDER", value)
+    assert go_genre_evidence.provider() == expected
