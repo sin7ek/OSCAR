@@ -90,6 +90,12 @@ _CLASSICAL_TYPES = frozenset({"symphony", "sonata", "concerto", "opera", "ballet
     "prelude", "nocturne", "string quartet", "symphonic poem", "motet"})
 
 
+# Official examples: https://musicbrainz.org/doc/MusicBrainz_API/Examples
+SONG_TYPE_ID = "f061270a-2fd6-32f1-a641-f0f8676d14e6"
+SYMPHONY_TYPE_ID = "174314aa-0aa4-30cf-96a6-50b281d8d208"
+WORK_TYPES_BY_ID = {SONG_TYPE_ID: "song", SYMPHONY_TYPE_ID: "symphony"}
+
+
 def classify_work_display(works: list[dict], *, classical_context: bool = False) -> dict:
     """Conservative first pass; preserve MBIDs even when display is suppressed.
 
@@ -106,10 +112,14 @@ def classify_work_display(works: list[dict], *, classical_context: bool = False)
         return {"status": "structured", "display": True}
     if work.get("has_parts"):
         return {"status": "structured", "display": True}
-    kind = str(work.get("type") or "").strip().casefold()
+    label = str(work.get("type") or "").strip().casefold()
+    type_id = str(work.get("type_id") or "").lower()
+    kind = WORK_TYPES_BY_ID.get(type_id, label)
+    if type_id in WORK_TYPES_BY_ID and label and label != kind:
+        return {"status": "ambiguous", "display": classical_context or kind in _CLASSICAL_TYPES or label in _CLASSICAL_TYPES}
     if kind in _CLASSICAL_TYPES or classical_context:
         return {"status": "classical_standalone", "display": True}
-    if kind == "song" and work.get("hierarchy_status") != "incomplete":
+    if kind == "song" and (not type_id or type_id == SONG_TYPE_ID) and work.get("hierarchy_status") != "incomplete":
         return {"status": "flat_song", "display": False}
     return {"status": "unresolved", "display": False}
 
