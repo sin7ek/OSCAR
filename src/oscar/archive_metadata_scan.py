@@ -250,11 +250,10 @@ def _work_removal_candidates(snapshot, tracks):
     """Only positive flat-song evidence, matching stored work identity.
 
     Unknown types, missing relations, classical profiles and multipart works
-    never authorize removal. Multidisc writes require a separate coordinated
-    revision implementation.
+    never authorize removal. Multidisc writes use a coordinated group revision.
     """
     from oscar.work_hierarchy import classify_work_display, SONG_TYPE_ID
-    if snapshot.get("profile") != "standard" or snapshot.get("disc_total") != 1:
+    if snapshot.get("profile") != "standard":
         return []
     result = []
     for index, (archived, external) in enumerate(zip(snapshot["tracks"], tracks), 1):
