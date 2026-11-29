@@ -20,9 +20,17 @@ Unattended re-reads and automatic recovery remain future increments. RipReview n
 
 Review provides prefilled handoffs from a verified rip to metadata preview, tagged-copy inspection and read-only archive preview. Semi Secure and Secure expose optional physical identifiers for MusicBrainz/Discogs comparison. Guided Disc ID attachment uses operator confirmation on MusicBrainz. Go! records independent CTDB evidence for eligible full-disc rips and includes it in the archive provenance.
 
-### Web genre proposals (planned)
+### Web genre proposals in Go!
 
-The [Tower web genre pilot](GENRE_EVIDENCE_CONFIDENCE_DESIGN.md#web-search-and-local-model-tower-pilot) tested standalone web search and local Ministral. Opted-in Best Guess may use explicit album-level evidence. Semi Automatic and Secure require review per web genre before tagging. Save the original excerpt, URL and decision in new publication provenance. A job can continue with provider metadata when web evidence is unavailable or insufficient.
+Set `OSCAR_ENABLE_WEB_GENRE_EVIDENCE=1` and `OSCAR_GO_WEB_GENRE_PROVIDER=local` (SearXNG/Ollama) or `mistral` (hosted API). The [provider settings](GENRE_EVIDENCE_V1.md#optional-web-evidence-preview) are shared with Collection. Leaving the Go! provider unset keeps web lookup out of rip jobs.
+
+- Best Guess starts a background search after release selection. Only recognized genre names with clear wording tying them to the album are eligible for automatic inclusion. Model-only claims stay outside automatic tags.
+- Semi Automatic starts the search after release acceptance. Review album proposals with their source excerpts in Go! and select any to add. **Continue without web genres** can also skip a running lookup. The selected genres augment the existing MusicBrainz or Discogs genres.
+- Secure offers **Search for web genre evidence** inside its existing **Preview MusicBrainz tags** review after verification of the exact disc medium. Select desired genres, then approve the refreshed tagging preview through the usual copy action.
+
+A result and decision are tied to the rip, release and base preview fingerprint. Polls and restarts reuse the record. An abandoned lookup expires, and unavailable or empty results let Go! continue with provider genres. A different release or changed metadata preview needs fresh evidence. The tagged copy verifies the full fingerprint before writing. Archive publication renders the applied genre, original term, decision, provider, URL and excerpt in `SOURCES.txt` and retains the record in manifest provenance.
+
+**API:** Use the authenticated `POST /api/go/jobs/{job_id}/advance` for Best Guess and Semi Automatic, or for Secure start with `POST /api/go/jobs/{job_id}/genre-evidence` and the same `release_id` and optional `matrix_runout` as the metadata preview. Poll `GET /api/go/jobs/{job_id}/genre-evidence?release_id=...`. Submit `release_id`, `review_id` and zero-based `selected` claim indices to `POST /api/go/jobs/{job_id}/genre-evidence/decision`. An empty selection skips web genres. The API accepts selections from the saved album claims only.
 
 See the [dashboard](PROGRESS.md) and [current acceptance tests](PROJECT_STATUS.md#next-acceptance-checks). The milestones below retain their original design and implementation context.
 

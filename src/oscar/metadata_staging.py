@@ -250,7 +250,7 @@ def preview(job_id, release_id, *, lookup=lookup_release_medium, operator_accept
 
 def _tagged_copy(job_id, release_id, fingerprint, copy_id, *, lookup=lookup_release_medium,
                  flac_factory=None, runner=subprocess.run, identification_status=None,
-                 matrix_runout=None):
+                 matrix_runout=None, web_genre_review=None):
     if flac_factory is None:
         from mutagen.flac import FLAC
         flac_factory = FLAC
@@ -258,6 +258,9 @@ def _tagged_copy(job_id, release_id, fingerprint, copy_id, *, lookup=lookup_rele
     plan = preview(job_id, release_id, lookup=lookup,
                    operator_accepted=(identification_status == "INFERRED_OPERATOR_ACCEPTED"),
                    matrix_runout=matrix_runout)
+    if web_genre_review:
+        from oscar.go_genre_evidence import enrich
+        plan = enrich(plan, web_genre_review)
     if plan["fingerprint"] != fingerprint:
         raise MetadataError("Metadata preview changed; review the current MusicBrainz data again")
     root = source / ("metadata-copy-" + copy_id)
@@ -314,7 +317,8 @@ def _tagged_copy(job_id, release_id, fingerprint, copy_id, *, lookup=lookup_rele
 
 
 def start_copy(job_id, release_id, fingerprint, confirmation, *,
-               reserved_copy_id=None, identification_status=None, matrix_runout=None):
+               reserved_copy_id=None, identification_status=None, matrix_runout=None,
+               web_genre_review=None):
     matrix_runout = observed_matrix(matrix_runout)
     if confirmation != "COPY_TAGGED_TO_STAGING":
         raise MetadataError("Explicit tagged-copy confirmation required")
@@ -340,8 +344,10 @@ def start_copy(job_id, release_id, fingerprint, confirmation, *,
         _JOBS[copy_id] = {"job_id": job_id, "copy_id": copy_id, "status": "running"}
     def work():
         try:
+            options = {"web_genre_review": web_genre_review} if web_genre_review else {}
             result = _tagged_copy(job_id, release_id, fingerprint, copy_id,
-                                  identification_status=identification_status, matrix_runout=matrix_runout)
+                                  identification_status=identification_status,
+                                  matrix_runout=matrix_runout, **options)
         except Exception as exc:
             result = {"job_id": job_id, "copy_id": copy_id, "status": "failed",
                       "error": f"{type(exc).__name__}: {exc}"[:350],
