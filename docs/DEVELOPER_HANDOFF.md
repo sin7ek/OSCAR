@@ -44,3 +44,7 @@ Collection can propose an explicitly approved `GENRE=Classical` write from a ver
 | 5 | Exercise the remaining acceptance checks for guided Disc ID attachment, cover source selection and upload, automatic CTDB on additional layouts, and DriveFit with real drives. | Individual results and limitations are in the [work document](PROJECT_STATUS.md#next-acceptance-checks). |
 
 For first-time installs, the current Compose example is a draft. The reviewed onboarding guide and a fresh storage-layout acceptance test remain open.
+
+## Next development priority: Go! identification and genre review
+
+See the [2026-11-29 Shaggy fixture and acceptance criteria](PROJECT_STATUS.md#pending-go-physical-identification-and-genre-review--2026-11-29). Implement the Disc identification panel, complete physical identifier capture, variant-aware matching, CTDB diagnostics and scope-aware canonical genre review with API and archive provenance. Pending implementation and Tower acceptance.
