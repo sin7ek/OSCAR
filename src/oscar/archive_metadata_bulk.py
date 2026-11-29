@@ -95,7 +95,7 @@ def _work(scan_id, paths, mode, *, scanner_fn=None):
 
 def start(mode):
     global _RUNNING
-    if mode not in ("additions", "changes"):
+    if mode not in ("additions", "changes", "work"):
         raise scanner.ScanError("Select metadata additions or changes")
     if not scanner.musicbrainz.lookup_enabled():
         raise scanner.ScanError("MusicBrainz lookups are disabled")

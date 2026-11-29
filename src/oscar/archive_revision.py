@@ -27,7 +27,7 @@ from oscar.archive_naming import safe_component
 from oscar.metadata_staging import _streaminfo_md5_hex
 
 _RELEASE_FIELDS = {"CATALOGNUMBER", "LABEL", "BARCODE", "GENRE", "DATE", "RELEASECOUNTRY"}
-_TRACK_FIELDS = {"TITLE", "ARTIST"}
+_TRACK_FIELDS = {"TITLE", "ARTIST"} | scanner.WORK_DISPLAY_FIELDS
 _CONFIRM = "APPLY_VERIFIED_ARCHIVE_REVISION"
 _WORKER_LOCK = threading.Lock()
 _RUNNING = set()
@@ -128,7 +128,8 @@ def _plan(archive_path, *, lookup=None):
             raise RevisionError("Accepted proposal is stale or not supported by archive revision v1")
         before, after = json.loads(row["before_json"]), json.loads(row["after_json"])
         matches = [entry for entry in candidates if scanner._matches_proposal(entry, row, genre_source_url)]
-        if len(matches) != 1 or not isinstance(after, list) or not after:
+        if (len(matches) != 1 or not isinstance(after, list)
+                or (not after and row["field"] not in scanner.WORK_DISPLAY_FIELDS)):
             raise RevisionError("Accepted metadata differs from current provider data; rescan and review")
         if row["scope"] == "release" and row["field"] not in _RELEASE_FIELDS:
             raise RevisionError("Unsupported release-scope metadata change")
@@ -271,7 +272,11 @@ def _copy_and_retag(plan, temp, source, *, flac_factory=None, runner=None):
         if "LABEL" in modifications and flac.get("RECORDLABEL"):
             modifications["RECORDLABEL"] = modifications["LABEL"]
         for field, values in modifications.items():
-            flac[field] = values
+            if not values and field in scanner.WORK_DISPLAY_FIELDS:
+                if field in flac:
+                    del flac[field]
+            else:
+                flac[field] = values
         if modifications:
             flac.save()
         inspected = factory(str(path))
@@ -315,6 +320,9 @@ def _copy_and_retag(plan, temp, source, *, flac_factory=None, runner=None):
         "type": "operator_approved_metadata_only",
         "audio_bytes_unchanged_verified_by_streaminfo_md5": True,
     }
+    work_removals = [x for x in changes if x["field"] in scanner.WORK_DISPLAY_FIELDS and not x["after"]]
+    if work_removals:
+        original_manifest["revision"]["work_display_removals"] = work_removals
     if genre_source := next((item["source_url"] for item in changes
                              if item["field"] == "GENRE" and item.get("source_url")), ""):
         if genre_source == scanner.CLASSICAL_PROFILE_SOURCE:

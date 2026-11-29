@@ -996,7 +996,7 @@ def rip_drives_dashboard(request: Request, x_oscar_rip_token: str | None = Heade
 
 
 class ArchiveMetadataScanRequest(BaseModel):
-    mode: str = Field(pattern=r"^(additions|changes)$")
+    mode: str = Field(pattern=r"^(additions|changes|work)$")
     archive_path: str = Field(min_length=2, max_length=1500)
 
 
@@ -1006,7 +1006,7 @@ class ArchiveMetadataDecisionRequest(BaseModel):
 
 
 class ArchiveBulkScanRequest(BaseModel):
-    mode: str = Field(pattern=r"^(additions|changes)$")
+    mode: str = Field(pattern=r"^(additions|changes|work)$")
 
 
 class ArchiveRevisionPreviewRequest(BaseModel):

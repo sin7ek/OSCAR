@@ -17,6 +17,7 @@ from oscar import collection_catalog as catalog, musicbrainz
 from oscar.boxsets import lookup_release_medium, RELEASE_ID, DISC_ID
 
 CLASSICAL_PROFILE_SOURCE = "archive-profile:classical"
+WORK_DISPLAY_FIELDS = frozenset({"WORK", "MOVEMENT", "MOVEMENTNUMBER", "MOVEMENTTOTAL", "SHOWMOVEMENT"})
 
 _ID = re.compile(r"[a-f0-9]{64}\Z")
 _MAX_ALBUMS = 20
@@ -234,7 +235,43 @@ def _fresh_values(snapshot, lookup, *, allow_discogs=False):
                            [external["title"]] if external.get("title") else []))
         candidates.append(("track", index, "ARTIST", tags.get("ARTIST", []),
                            [external["artist_credit"]] if external.get("artist_credit") else []))
+    candidates.extend(_work_removal_candidates(snapshot, tracks))
     return candidates, genre_source_url
+
+
+
+def _work_removal_candidates(snapshot, tracks):
+    """Only positive flat-song evidence, matching stored work identity.
+
+    Unknown types, missing relations, classical profiles and multipart works
+    never authorize removal. Multidisc writes require a separate coordinated
+    revision implementation.
+    """
+    from oscar.work_hierarchy import classify_work_display
+    if snapshot.get("profile") != "standard" or snapshot.get("disc_total") != 1:
+        return []
+    result = []
+    for index, (archived, external) in enumerate(zip(snapshot["tracks"], tracks), 1):
+        tags = archived["tags"]
+        works = external.get("work_details") or []
+        if len(works) != 1 or not works[0].get("id"):
+            continue
+        if tags.get("MUSICBRAINZ_WORKID") != [works[0]["id"]]:
+            continue
+        if tags.get("MUSICBRAINZ_TRACKID") != [external.get("recording_id")]:
+            continue
+        if (any(str(g).casefold() == "classical" for g in tags.get("GENRE", []))
+                or tags.get("CONDUCTOR") or tags.get("ORCHESTRA")
+                or tags.get("WORK_PARENT") or tags.get("MUSICBRAINZ_WORKPARENTID")):
+            continue
+        if classify_work_display(works)["status"] != "flat_song":
+            continue
+        if tags.get("WORK") != [works[0].get("title")]:
+            continue  # Do not discard a possibly operator-edited work title.
+        for field in sorted(WORK_DISPLAY_FIELDS):
+            if tags.get(field):
+                result.append(("track", index, field, tags[field], []))
+    return result
 
 
 def _db():
@@ -268,7 +305,7 @@ def _as_dict(row):
 
 def scan(mode, archive_path, *, lookup=None):
     """Scan one archive leaf. Decisions survive repeated scans and restarts."""
-    if mode not in {"additions", "changes"}:
+    if mode not in {"additions", "changes", "work"}:
         raise ScanError("Select additions or changes")
     if not musicbrainz.lookup_enabled() and lookup is None:
         raise ScanError("MusicBrainz lookups are disabled")
@@ -280,9 +317,10 @@ def scan(mode, archive_path, *, lookup=None):
     with _db() as db:
         for scope, track, field, existing, incoming in values:
             before, after = _canonical(existing), _canonical(incoming)
-            if not after or before == after:
-                continue  # Never turn an absent/partial provider field into a deletion.
-            kind = "additions" if not before else "changes"
+            removal = field in WORK_DISPLAY_FIELDS and scope == "track" and bool(before) and after == []
+            if (not after and not removal) or before == after:
+                continue  # Only explicit, positively classified work removals are eligible.
+            kind = "work" if removal else "additions" if not before else "changes"
             if mode != kind:
                 continue
             source_url = genre_source_url if field == "GENRE" else ""
