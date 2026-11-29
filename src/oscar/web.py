@@ -1363,6 +1363,76 @@ document.getElementById('verify-start').onclick=()=>verifyExistingJob();
 
 let reviewedMetadata=null;
 function metadataElement(tag,text){const e=document.createElement(tag);e.textContent=String(text??'—');return e;}
+function renderRipGenreEvidence(panel, state, headers, afterDecision){
+ panel.replaceChildren(metadataElement('h3','Web genre evidence'));
+ const controls=[];
+ const chosen=[];
+ if(state.status==='searching'){
+  panel.append(metadataElement('p','Searching for album genre evidence…'));
+ }else if(!state.claims.length){
+  panel.append(metadataElement('p','No web genres are available. You can continue with provider metadata.'));
+ }
+ for(const [index,claim] of state.claims.entries()){
+  const row=metadataElement('article','');
+  const heading=metadataElement('label',claim.genre+' · '+claim.scope);
+  if(claim.scope==='album'&&state.status==='ready'){
+   const input=document.createElement('input');input.type='checkbox';input.value=String(index);
+   heading.prepend(input);
+   chosen.push(input);
+  }
+  const excerpt=metadataElement('blockquote',claim.evidence);
+  const link=metadataElement('a',claim.title||'Open source');
+  link.href=claim.url;link.target='_blank';link.rel='noopener noreferrer';
+  row.append(heading,excerpt,link);panel.append(row);
+ }
+ if(['approved','automatic','skipped'].includes(state.status))return;
+ async function save(selected){
+  if(!panel.isConnected)return;
+  controls.forEach(button=>button.disabled=true);
+  try{
+   await reviewRequest('/api/go/jobs/'+state.job_id+'/genre-evidence/decision',headers,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({release_id:state.release_id,review_id:state.review_id,selected}),
+   });
+   await afterDecision();
+  }catch(error){
+   panel.append(metadataElement('p',error.message));controls.forEach(button=>button.disabled=false);
+  }
+ }
+ if(chosen.length)controls.push(addGoAction(panel,'Use selected web genres',()=>{
+  const selected=chosen.filter(input=>input.checked).map(input=>Number(input.value));
+  if(selected.length)return save(selected);
+  panel.append(metadataElement('p','Select a genre or continue without web genres.'));
+ }));
+ controls.push(addGoAction(panel,'Continue without web genres',()=>save([])));
+}
+
+function addSecureGenreReview(output, result, job, release, matrix){
+ const panel=metadataElement('section','');
+ const run=addGoAction(panel,'Search for web genre evidence',async()=>{
+  const headers=requestAuthHeaders('Search for web genre evidence');if(!headers)return;
+  run.disabled=true;
+  try{
+   const path='/api/go/jobs/'+job+'/genre-evidence';
+   async function show(state){
+    if(!panel.isConnected||reviewedMetadata!==result)return;
+    renderRipGenreEvidence(panel,state,headers,
+     ()=>document.getElementById('metadata-preview-btn').onclick());
+    if(state.status==='searching')setTimeout(async()=>{
+     if(!panel.isConnected||reviewedMetadata!==result)return;
+     try{await show(await reviewRequest(path+'?release_id='+encodeURIComponent(release),headers))}
+     catch(error){panel.append(metadataElement('p',error.message))}
+    },3000);
+   }
+   await show(await reviewRequest(path,headers,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({release_id:release,matrix_runout:matrix||null}),
+   }));
+  }catch(error){panel.append(metadataElement('p',error.message));run.disabled=false}
+ });
+ output.append(panel);
+}
+
 function openAdvanced(values, nextButton, {run=false, focus=nextButton}={}){
  for(const [id,value] of Object.entries(values))document.getElementById(id).value=value;
  showOscarTab('review');
@@ -1419,6 +1489,13 @@ document.getElementById('metadata-preview-btn').onclick=async()=>{
    ((result.album.genres||[]).join(' · ')||'none available')+
    ' · Source: '+(result.album.genre_source_url||result.album.genre_source||'no verified genre evidence')+
    '. These genres are included only in the reviewed tagged staging copies.'));
+  if(result.web_genre_review_available){
+   if(result.album.web_genre_evidence?.length){
+    for(const claim of result.album.web_genre_evidence){
+     output.append(metadataElement('p','Approved web genre: '+claim.genre+' · '+claim.evidence));
+    }
+   }else addSecureGenreReview(output,result,job,release,matrix);
+  }
   const link=document.createElement('a');
   link.href='https://musicbrainz.org/release/'+encodeURIComponent(result.release_id);
   link.rel='noopener noreferrer';link.target='_blank';link.textContent='Review exact MusicBrainz release';
@@ -4378,7 +4455,11 @@ async function goAdvance(){
   if(data.action==='semi_release_review'){
    renderSemiReleaseSelection(output,id,data,goAdvance,goAdvance);
   }
-  if(['ripping','verifying','metadata_copy_running','best_guess_proposed',
+  if(data.action==='genre_review'||(data.action==='genre_search_running'&&state.identification_mode==='semi_automatic')){
+   const panel=metadataElement('section','');output.append(panel);
+   renderRipGenreEvidence(panel,data.genre_evidence,headers,goAdvance);
+  }
+  if(['ripping','verifying','genre_search_running','metadata_copy_running','best_guess_proposed',
       'archive_publish_running'].includes(data.action) ||
       (data.action==='metadata_ready' && state.automated_actions_enabled)){
    if(goPoll)clearTimeout(goPoll);

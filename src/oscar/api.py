@@ -240,7 +240,7 @@ def get_metadata_queue_status():
 
 # Experimental extraction endpoints require BOTH environment opt-in and a token.
 # Endpoints never accept a filesystem destination from the browser.
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 
 class RipRequest(BaseModel):
@@ -656,7 +656,13 @@ def preview_rip_metadata(job_id: str, request: MetadataPreviewRequest,
     if not lookup_enabled():
         raise HTTPException(status_code=403, detail="MusicBrainz lookup disabled")
     try:
-        return preview(job_id, request.release_id, matrix_runout=request.matrix_runout)
+        plan = preview(job_id, request.release_id, matrix_runout=request.matrix_runout)
+        from oscar import go_genre_evidence
+        if go_genre_evidence.provider():
+            state = go_genre_evidence.get(job_id, request.release_id)
+            plan = go_genre_evidence.enrich(plan, state)
+            plan["web_genre_review_available"] = True
+        return plan
     except (MetadataError, MusicBrainzError, RipError, ValueError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -740,8 +746,11 @@ def create_tagged_staging_copy(job_id: str, request: MetadataCopyRequest,
     if not lookup_enabled():
         raise HTTPException(status_code=403, detail="MusicBrainz lookup disabled")
     try:
+        from oscar import go_genre_evidence
+        state = go_genre_evidence.get(job_id, request.release_id) if go_genre_evidence.provider() else None
+        options = {"web_genre_review": state} if state and state["status"] in {"approved", "automatic"} else {}
         return start_copy(job_id, request.release_id, request.fingerprint, request.confirmation,
-                          matrix_runout=request.matrix_runout)
+                          matrix_runout=request.matrix_runout, **options)
     except (MetadataError, RipError, ValueError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -1697,6 +1706,60 @@ def go_accept_semi_release(job_id: str, body: GoSemiReleaseApproval,
         return accept_semi_release(job_id, body.release_id, body.confirmation,
                                    matrix_runout=body.matrix_runout)
     except (WorkflowError, RipError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+class GoGenreDecision(BaseModel):
+    release_id: str = Field(pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")
+    review_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    selected: list[StrictInt] = Field(max_length=40)
+
+
+@app.post("/api/go/jobs/{job_id}/genre-evidence")
+def start_secure_genre_evidence(job_id: str, body: MetadataPreviewRequest, request: Request,
+                                x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import go_genre_evidence as genres, metadata_staging, workflow_ledger
+    from oscar.ripping import RipError
+    from oscar.musicbrainz import MusicBrainzError, lookup_enabled
+    _rip_auth(x_oscar_rip_token, request)
+    backend = genres.provider()
+    if not backend or not lookup_enabled():
+        raise HTTPException(status_code=403, detail="Go web genre evidence is disabled")
+    try:
+        workflow = workflow_ledger.refresh(job_id)
+        if workflow["identification_mode"] != "secure":
+            raise genres.GenreReviewError("Start the genre search from Go for this rip mode")
+        plan = metadata_staging.preview(job_id, body.release_id, matrix_runout=body.matrix_runout)
+        return genres.start(plan, backend)
+    except (metadata_staging.MetadataError, workflow_ledger.WorkflowError, MusicBrainzError,
+            RipError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/go/jobs/{job_id}/genre-evidence")
+def get_go_genre_evidence(job_id: str, release_id: str, request: Request,
+                          x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import go_genre_evidence as genres
+    _rip_auth(x_oscar_rip_token, request)
+    if not genres.provider():
+        raise HTTPException(status_code=403, detail="Go web genre evidence is disabled")
+    state = genres.get(job_id, release_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="No genre evidence for this release")
+    return state
+
+
+@app.post("/api/go/jobs/{job_id}/genre-evidence/decision")
+def decide_go_genre_evidence(job_id: str, body: GoGenreDecision, request: Request,
+                             x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import go_genre_evidence as genres, workflow_ledger
+    from oscar.ripping import RipError
+    _rip_auth(x_oscar_rip_token, request)
+    if not genres.provider():
+        raise HTTPException(status_code=403, detail="Go web genre evidence is disabled")
+    try:
+        return genres.decide(job_id, body.release_id, body.review_id, sorted(body.selected))
+    except (workflow_ledger.WorkflowError, RipError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

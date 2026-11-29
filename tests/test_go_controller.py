@@ -798,3 +798,84 @@ def test_discid_attach_link_rejects_unaccepted_or_ambiguous_job(tmp_path, monkey
     selected = client.get(url + "?medium_position=2", headers=headers)
     assert selected.status_code == 200
     assert selected.json()["medium_position"] == 2
+
+
+@pytest.mark.parametrize("mode", ["semi_automatic", "best_guess", "secure"])
+def test_web_genres_use_saved_release_and_mode(rig, monkeypatch, mode):
+    from oscar import go_genre_evidence as genres, metadata_staging
+
+    rig[1]["mode"] = mode
+    job = _finish(rig)
+    rig[2]["status"] = "checks_passed"
+    go.advance(job, lookup=lambda disc, toc: {"releases": [{"id": RELEASE1}]})
+    if mode == "semi_automatic":
+        ledger.accept_semi_release(job, RELEASE1, "ACCEPT_INFERRED_RELEASE")
+    monkeypatch.setenv("OSCAR_ENABLE_WEB_GENRE_EVIDENCE", "1")
+    monkeypatch.setenv("OSCAR_GO_WEB_GENRE_PROVIDER", "local")
+    baseline = {
+        "job_id": job, "release_id": RELEASE1, "fingerprint": "a" * 64,
+        "medium_match_method": "exact_disc_id_and_track_count",
+        "album": {"artist": "Nessa Barrett", "title": "Tough Love", "genres": ["Rock"]},
+        "tracks": [{"tags": {"GENRE": ["Rock"]}}],
+    }
+    monkeypatch.setattr(metadata_staging, "preview", lambda *args, **kwargs: baseline)
+    observations = []
+
+    def search(identity, backend):
+        observations.append((identity, backend))
+        return {"status": "evidence_found", "claims": [
+            {"genre": "Pop", "original_genre": "pop", "scope": "album",
+             "scope_basis": "explicit_wording", "evidence": "Tough Love is a pop album.",
+             "url": "https://example.org/review"},
+            {"genre": "Rock", "original_genre": "rock", "scope": "band",
+             "scope_basis": "explicit_wording", "evidence": "A rock band.",
+             "url": "https://example.org/band"},
+            {"genre": "Jazz", "original_genre": "jazz", "scope": "album",
+             "scope_basis": "model_review", "evidence": "Some jazz.",
+             "url": "https://example.org/interview"},
+        ]}
+
+    monkeypatch.setattr(genres.web_genre_evidence, "preview", search)
+    started = []
+    monkeypatch.setattr(metadata_staging, "start_copy", lambda *args, **kwargs: started.append(kwargs))
+    if mode == "secure":
+        client = TestClient(app)
+        headers = {"X-OSCAR-RIP-TOKEN": TOKEN}
+        path = f"/api/go/jobs/{job}/genre-evidence"
+        assert client.post(path, json={"release_id": RELEASE1}).status_code == 403
+        assert client.post(path, json={"release_id": RELEASE1}, headers=headers).status_code == 200
+    else:
+        assert go.advance(job)["action"] in {"genre_search_running", "genre_review", "metadata_copy_running"}
+
+    for _ in range(150):
+        state = genres.get(job, RELEASE1)
+        if state["status"] != "searching":
+            break
+        time.sleep(.01)
+    assert len(observations) == 1
+    if mode == "best_guess":
+        assert state["selected"] == [0]
+        assert state["status"] == "automatic"
+    else:
+        assert state["status"] == "ready"
+        with pytest.raises(genres.GenreReviewError, match="stale"):
+            genres.decide(job, RELEASE2, state["review_id"], [0])
+        with pytest.raises(genres.GenreReviewError, match="album-level"):
+            genres.decide(job, RELEASE1, state["review_id"], [1])
+        assert not started
+        state = genres.decide(job, RELEASE1, state["review_id"], [0])
+    updated = genres.enrich(baseline, state)
+    assert updated["tracks"][0]["tags"]["GENRE"] == ["Rock", "Pop"]
+    assert updated["album"]["web_genre_evidence"][0]["decision"] == state["status"]
+    assert updated["fingerprint"] != baseline["fingerprint"]
+    assert genres.enrich({**baseline, "fingerprint": "b" * 64}, state)["album"]["genres"] == ["Rock"]
+    if mode == "secure":
+        exposed = client.post(f"/api/rip/jobs/{job}/metadata/preview", headers=headers,
+                              json={"release_id": RELEASE1})
+        assert exposed.json()["fingerprint"] == updated["fingerprint"]
+        assert not started
+    elif not started:
+        assert go.advance(job)["action"] == "metadata_copy_running"
+    if mode != "secure":
+        assert len(started) == 1 and started[0]["web_genre_review"]["review_id"] == state["review_id"]
+    assert len(observations) == 1

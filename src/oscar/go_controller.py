@@ -71,6 +71,14 @@ def _ranked(releases):
     return sorted(unique.values(),key=lambda x:(-_candidate_score(x),x["id"]))
 
 
+def _genre_step(workflow, release_id, review):
+    searching = review["status"] == "searching"
+    return {"workflow": workflow, "release_id": release_id, "genre_evidence": review,
+            "action": "genre_search_running" if searching else "genre_review",
+            "message": ("Searching for album genre evidence." if searching else
+                        "Choose which web genres to include in the tagged staging copy.")}
+
+
 def _metadata_handoff(job_id, workflow, *, preview=None, copy_start=None,
                       copy_status=None, copy_inspect=None):
     """One durable, isolated tag-copy handoff. Never writes an archive.
@@ -96,7 +104,14 @@ def _metadata_handoff(job_id, workflow, *, preview=None, copy_start=None,
                             if phase == "METADATA_READY" else
                             "Tagged-copy creation or inspection requires manual review; no automatic retry.")}
     if not workflow["metadata_copy_id"]:
+        from oscar import go_genre_evidence
         from oscar.metadata_staging import MetadataError
+
+        backend = go_genre_evidence.provider() if preview is None else None
+        if backend:
+            genre_review = go_genre_evidence.get(job_id, release_id)
+            if genre_review and genre_review["status"] == "searching":
+                return _genre_step(workflow, release_id, genre_review)
         reader = preview or metadata_staging.preview
         try:
             # Caller-supplied preview functions in offline tests keep their
@@ -115,11 +130,23 @@ def _metadata_handoff(job_id, workflow, *, preview=None, copy_start=None,
                     "message": "Tagging paused. Open this job in Review for the next step. " + str(exc)[:200]}
         if plan.get("job_id") != job_id or plan.get("release_id") != release_id or not plan.get("fingerprint"):
             raise GoError("Metadata preview differs from snapshotted release identity")
+        web_genre_review = None
+        if backend:
+            web_genre_review = go_genre_evidence.start(plan, backend)
+            if web_genre_review["status"] in {"searching", "ready"}:
+                return _genre_step(workflow, release_id, web_genre_review)
+            plan = go_genre_evidence.enrich(plan, web_genre_review)
         workflow = workflow_ledger.reserve_metadata_copy(
-            job_id, release_id, plan["fingerprint"])
+            job_id, release_id, plan["fingerprint"], inspect_reservation=True)
+        if not workflow.pop("metadata_reservation_created"):
+            return {"workflow": workflow, "action": "metadata_copy_running",
+                    "release_id": release_id, "copy_id": workflow["metadata_copy_id"],
+                    "message": "A tagged-copy worker has already been reserved."}
         starter = copy_start or metadata_staging.start_copy
         try:
             options = {"matrix_runout": workflow["matrix_runout"]} if workflow.get("matrix_runout") else {}
+            if web_genre_review and plan["album"].get("web_genre_evidence"):
+                options["web_genre_review"] = web_genre_review
             starter(job_id, release_id, workflow["metadata_fingerprint"],
                     "COPY_TAGGED_TO_STAGING",
                     reserved_copy_id=workflow["metadata_copy_id"],

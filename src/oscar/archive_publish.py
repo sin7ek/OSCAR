@@ -205,8 +205,19 @@ def prepare(job_id, copy_id, kind="original_tags", profile="auto",
                                for t in verification_report.get("tracks", [])},
         "recovery": recovery,
     }
-    if genre_source_url := saved_preview.get("album", {}).get("genre_source_url"):
+    original = (saved_preview if kind == "original_tags" else
+                archive_review.original_preview(root, copy_id, kind, saved_preview))
+    if genre_source_url := original.get("album", {}).get("genre_source_url"):
         provenance["genre_source_url"] = genre_source_url
+    if web_genres := original.get("album", {}).get("web_genre_evidence"):
+        canonical = {key: value for key, value in original.items() if key != "fingerprint"}
+        expected = hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False,
+                                             separators=(",", ":")).encode()).hexdigest()
+        binding = (source_manifest.get("preview_fingerprint") if kind == "original_tags"
+                   else saved_preview.get("source_preview_fingerprint"))
+        if original.get("fingerprint") != expected or binding != expected:
+            raise PublishError("Web genre evidence differs from the approved metadata preview")
+        provenance["web_genre_evidence"] = web_genres
     if ar_lookup := verification_report.get("accuraterip_lookup"):
         provenance["accuraterip_lookup"] = ar_lookup
     edition_search = edition_provenance.for_release(
@@ -499,6 +510,13 @@ def render_sources(plan, release_match_status, *, published_files=None):
         lines.append(f"Genre metadata source: {album['genre_source']}")
         if genre_source_url := provenance.get("genre_source_url"):
             lines.append(f"Genre source release: {genre_source_url}")
+    for genre in provenance.get("web_genre_evidence", []):
+        lines.extend([
+            f"Web genre: {genre['original_genre']} → GENRE={genre['genre']}",
+            f"  Decision: {genre['decision']} · {genre['provider']} · {genre['decided_at']}",
+            f"  Source: {genre['url']}",
+            f"  Evidence: {genre['evidence']}",
+        ])
     if cover := provenance.get("artwork"):
         lines.append("Front cover: " + (cover["source"] or "User upload") +
                      " · folder.jpg and FLAC PICTURE blocks")

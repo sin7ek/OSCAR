@@ -1144,3 +1144,50 @@ def test_publication_blocks_loose_audio_from_evidence(publishable, monkeypatch):
     with pytest.raises(archive_publish.PublishError, match=r"FailedAttempts/old\.flac"):
         archive_publish._do_publish(plan, "b" * 32, allow_metadata_observations=True)
     assert not (archive / plan["relative_directory"]).exists()
+
+
+def test_approved_web_genre_is_in_archived_flacs_and_sources(publishable):
+    from oscar import go_genre_evidence
+
+    job, original, archive, before = publishable
+    folder = job / ("metadata-copy-" + COPY)
+    path = folder / "metadata-preview.json"
+    original_plan = json.loads(path.read_text())
+    original_plan["album"]["genres"] = []
+    state = {
+        "job_id": JOB, "release_id": RELEASE, "base_fingerprint": original_plan["fingerprint"],
+        "status": "approved", "provider": "local", "decided_at": "2026-11-29T12:00:00Z",
+        "selected": [0],
+        "claims": [{"genre": "Alternative Pop", "original_genre": "Alt-Pop",
+                    "url": "https://example.org/review", "evidence": "An Alt-Pop album."}],
+    }
+    enriched = go_genre_evidence.enrich(original_plan, state)
+    path.write_text(json.dumps(enriched))
+    manifest = folder / "metadata-manifest.json"
+    data = json.loads(manifest.read_text())
+    data["preview_fingerprint"] = enriched["fingerprint"]
+    for filename, entry in data["files"].items():
+        flac = FLAC(folder / filename)
+        flac["GENRE"] = ["Alternative Pop"]
+        flac.save()
+        entry["tagged_sha256"] = hashlib.sha256((folder / filename).read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(data))
+    before = {name: hashlib.sha256((original / name).read_bytes()).hexdigest()
+              for name in before}
+
+    changed = json.loads(path.read_text())
+    changed["album"]["web_genre_evidence"][0]["evidence"] = "Rewritten."
+    path.write_text(json.dumps(changed))
+    with pytest.raises(archive_publish.PublishError, match="approved metadata preview"):
+        archive_publish.prepare(JOB, COPY, profile="standard")
+    path.write_text(json.dumps(enriched))
+
+    plan = archive_publish.prepare(JOB, COPY, profile="standard")
+    result = archive_publish._do_publish(plan, "a" * 32, allow_metadata_observations=True)
+    active = archive / result["relative_directory"]
+    sources = (active / "SOURCES.txt").read_text()
+    assert "Alt-Pop → GENRE=Alternative Pop" in sources
+    assert "https://example.org/review" in sources
+    assert "An Alt-Pop album." in sources and "Decision: approved" in sources
+    assert all(FLAC(file)["GENRE"] == ["Alternative Pop"] for file in active.glob("*.flac"))
+    assert {name: hashlib.sha256((original / name).read_bytes()).hexdigest() for name in before} == before

@@ -43,6 +43,18 @@ CREATE TABLE IF NOT EXISTS workflow_jobs (
   archive_automatic INTEGER NOT NULL DEFAULT 0,
   archive_catalog_status TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS workflow_genre_evidence (
+  job_id TEXT PRIMARY KEY REFERENCES workflow_jobs(job_id),
+  release_id TEXT NOT NULL,
+  base_fingerprint TEXT NOT NULL,
+  review_id TEXT NOT NULL UNIQUE,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL,
+  deadline REAL NOT NULL,
+  claims TEXT NOT NULL DEFAULT '[]',
+  selected TEXT NOT NULL DEFAULT '[]',
+  decided_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS workflow_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id TEXT NOT NULL REFERENCES workflow_jobs(job_id),
@@ -412,7 +424,7 @@ def accept_semi_release(job_id, release_id, confirmation, *, matrix_runout=None)
 
 
 
-def reserve_metadata_copy(job_id, release_id, fingerprint):
+def reserve_metadata_copy(job_id, release_id, fingerprint, *, inspect_reservation=False):
     """Reserve exactly one copy ID durably before launching any metadata worker.
 
     Best Guess may use its snapshotted inferred candidate; Semi Automatic
@@ -450,7 +462,10 @@ def reserve_metadata_copy(job_id, release_id, fingerprint):
         if item["metadata_copy_id"]:
             if item["metadata_release_id"] != release_id:
                 raise WorkflowError("A different release copy has already been reserved")
-            return _view(db, job_id)
+            result = _view(db, job_id)
+            if inspect_reservation:
+                result["metadata_reservation_created"] = False
+            return result
         if item["phase"] != valid_phase:
             raise WorkflowError("Current workflow phase cannot initiate metadata handoff")
         copy_id = uuid.uuid4().hex
@@ -463,7 +478,10 @@ def reserve_metadata_copy(job_id, release_id, fingerprint):
             raise WorkflowError("Concurrent metadata reservation; reload")
         _transition(db, job_id, valid_phase, "METADATA_COPY_RUNNING",
                     "metadata_copy_reserved_before_worker")
-        return _view(db, job_id)
+        result = _view(db, job_id)
+        if inspect_reservation:
+            result["metadata_reservation_created"] = True
+        return result
 
 
 def complete_metadata_copy(job_id, copy_id, *, checked, reason):
