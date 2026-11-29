@@ -92,3 +92,18 @@ def test_medium_includes_hierarchy_without_assigning_release_edition():
     medium = result["matched_media"][0]
     assert medium["work_groups"][0]["tracks"] == ["1", "2"]
     assert medium["tracks"][0]["work_details"][0]["id"] == "w1"
+
+
+def test_display_classification_preserves_explicit_nonclassical_parent():
+    from oscar.work_hierarchy import classify_work_display
+    works = work_details(recording("part", "Part I", [rel("whole", "Electronic suite")]))
+    assert classify_work_display(works) == {"status": "structured", "display": True}
+
+
+def test_work_type_identity_and_standalone_classical():
+    from oscar.work_hierarchy import classify_work_display
+    rec = recording("work", "Prelude")
+    rec["relations"][0]["work"].update({"type": "Prelude", "type-id": "fixture-type-id"})
+    works = work_details(rec)
+    assert works[0]["type_id"] == "fixture-type-id"
+    assert classify_work_display(works)["display"] is True
