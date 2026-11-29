@@ -70,7 +70,8 @@ def _entries(review, operation_id):
     root = catalog.archive_root()
     entries = []
     for disc in review["disc_reviews"]:
-        changes = [{"field": name, "fingerprint": values["fingerprint"],
+        changes = [{"field": values.get("field", name), "fingerprint": values["fingerprint"],
+                    **({"scope": "track", "track": values["track"]} if values.get("scope") == "track" else {}),
                     "before": values["before"], "after": values["after"],
                     **({"source_url": values["source_url"]} if values.get("source_url") else {})}
                    for name, values in disc["metadata"].items() if values["fingerprint"]]
@@ -138,8 +139,14 @@ def _validate_leaf(path, entry, *, new):
             actual = FLAC(str(audio))
             for change in journal_changes(entry):
                 field = change["field"]
-                if (field not in boxset.FIELDS
-                        or scanner._canonical(actual.get(field) or []) != scanner._canonical(change["after"])):
+                if change.get("scope") == "track":
+                    if field not in scanner.WORK_DISPLAY_FIELDS or change["after"] != [] or not 1 <= change.get("track", 0) <= len(files):
+                        raise BoxsetApplyError("Invalid track work change in journal")
+                    if item["track"] != change["track"]:
+                        continue
+                elif field not in boxset.FIELDS:
+                    raise BoxsetApplyError("Invalid release field in journal")
+                if scanner._canonical(actual.get(field) or []) != scanner._canonical(change["after"]):
                     raise BoxsetApplyError("New FLAC " + field + " does not match approved values")
             import subprocess
             result = subprocess.run(["flac", "-t", "--silent", str(audio)],
@@ -310,7 +317,7 @@ def _finalize(operation_id, entries):
                         "UPDATE archive_items SET genres=?,library_section=? WHERE archive_path=?",
                         (next_values["genres"], next_values["library_section"], entry["source"]),
                     )
-                elif field != "RELEASECOUNTRY":
+                elif field != "RELEASECOUNTRY" and not (change.get("scope") == "track" and field in scanner.WORK_DISPLAY_FIELDS and change["after"] == []):
                     raise BoxsetApplyError("Unexpected migration field in durable group journal")
                 db.execute(
                     "UPDATE metadata_proposals SET status='applied',decided_at=? WHERE fingerprint=?",
@@ -352,7 +359,7 @@ def apply(release_id, fingerprint, confirmation, *, lookup=None, field="LABEL"):
         review = boxset.preview(release_id, lookup=lookup, field=field)
         if review["fingerprint"] != fingerprint:
             raise BoxsetApplyError("Stale group preview: recheck newly published discs and approvals")
-        if not review["all_present_discs_reviewed"]:
+        if not review["all_present_discs_reviewed"] or not review["apply_supported"]:
             raise BoxsetApplyError("Not all present discs are approved")
         operation_id = uuid.uuid4().hex
         entries = _entries(review, operation_id)
@@ -362,7 +369,7 @@ def apply(release_id, fingerprint, confirmation, *, lookup=None, field="LABEL"):
             if temp.exists() or temp.is_symlink() or backup.exists() or backup.is_symlink():
                 raise BoxsetApplyError("Group stage or retained-original path collision")
             plan = {
-                "accepted_changes": [{**change, "scope": "release", "track": 0}
+                "accepted_changes": [{"scope": "release", "track": 0, **change}
                                      for change in journal_changes(entry)],
                 "original_publish_id": entry["old_publish_id"],
                 "original_manifest_sha256": entry["old_manifest_sha256"],
