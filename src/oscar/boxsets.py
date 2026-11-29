@@ -171,9 +171,11 @@ def cached_release_lookup():
     return lookup
 
 
-def enrich_medium_works(result, *, fetch=None, opener=None, budget=32):
+def enrich_medium_works(result, *, fetch=None, opener=None, budget=32, persistent=True):
     """Opt-in bounded, rate-limited lookups for a selected medium only."""
     from oscar.mb_client import fetch_json
+    from oscar import work_cache
+    persistent = persistent and fetch is None and opener is None
     fetch = fetch or fetch_json
     cache = {}
     attempts = 0
@@ -182,12 +184,21 @@ def enrich_medium_works(result, *, fetch=None, opener=None, budget=32):
         if not RELEASE_ID.fullmatch(identity):
             raise mb.MusicBrainzError("Invalid work MBID")
         if identity not in cache:
+            saved = work_cache.get(identity) if persistent else None
+            if saved is not None:
+                cache[identity] = saved
+                return saved
             if attempts >= budget:
                 raise mb.MusicBrainzError("Work lookup budget exhausted")
             attempts += 1
             request = urllib.request.Request("https://musicbrainz.org/ws/2/work/" + identity + "?inc=work-rels&fmt=json",
                 headers={"User-Agent": mb._UA, "Accept": "application/json"})
-            cache[identity] = fetch(request, opener=opener, timeout=12, max_bytes=1_000_000)
+            payload = fetch(request, opener=opener, timeout=12, max_bytes=1_000_000)
+            if not work_cache.valid(identity, payload):
+                raise mb.MusicBrainzError("Incomplete work response")
+            cache[identity] = payload
+            if persistent:
+                work_cache.put(identity, payload)
         return cache[identity]
     media = result.get("matched_media") or []
     if not media and result.get("total_media") == 1:
