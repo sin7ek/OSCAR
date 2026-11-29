@@ -12,7 +12,7 @@ import urllib.request
 from oscar import musicbrainz as mb
 from oscar.archive_genres import musicbrainz_genres
 from oscar.classical import recording_roles
-from oscar.work_hierarchy import group_tracks, work_details
+from oscar.work_hierarchy import group_tracks, work_details, enrich_work
 
 RELEASE_ID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\Z")
 DISC_ID = re.compile(r"[A-Za-z0-9._-]{28}\Z")
@@ -169,3 +169,42 @@ def cached_release_lookup():
         return lookup_release_medium(release_id, disc_id, track_count, fetch=fetch)
 
     return lookup
+
+
+def enrich_medium_works(result, *, fetch=None, opener=None, budget=32, persistent=True):
+    """Opt-in bounded, rate-limited lookups for a selected medium only."""
+    from oscar.mb_client import fetch_json
+    from oscar import work_cache
+    persistent = persistent and fetch is None and opener is None
+    fetch = fetch or fetch_json
+    cache = {}
+    attempts = 0
+    def lookup(identity):
+        nonlocal attempts
+        if not RELEASE_ID.fullmatch(identity):
+            raise mb.MusicBrainzError("Invalid work MBID")
+        if identity not in cache:
+            saved = work_cache.get(identity) if persistent else None
+            if saved is not None:
+                cache[identity] = saved
+                return saved
+            if attempts >= budget:
+                raise mb.MusicBrainzError("Work lookup budget exhausted")
+            attempts += 1
+            request = urllib.request.Request("https://musicbrainz.org/ws/2/work/" + identity + "?inc=work-rels&fmt=json",
+                headers={"User-Agent": mb._UA, "Accept": "application/json"})
+            payload = fetch(request, opener=opener, timeout=12, max_bytes=1_000_000)
+            if not work_cache.valid(identity, payload):
+                raise mb.MusicBrainzError("Incomplete work response")
+            cache[identity] = payload
+            if persistent:
+                work_cache.put(identity, payload)
+        return cache[identity]
+    media = result.get("matched_media") or []
+    if not media and result.get("total_media") == 1:
+        media = result.get("all_media") or []
+    if len(media) == 1:
+        for track in media[0].get("tracks") or []:
+            track["work_details"] = [enrich_work(w, lookup) for w in track.get("work_details") or []]
+        media[0]["work_groups"] = group_tracks(media[0]["tracks"])
+    return result

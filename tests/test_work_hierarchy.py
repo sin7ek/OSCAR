@@ -107,3 +107,42 @@ def test_work_type_identity_and_standalone_classical():
     works = work_details(rec)
     assert works[0]["type_id"] == "fixture-type-id"
     assert classify_work_display(works)["display"] is True
+
+
+def test_recursive_work_lookup_and_failure():
+    from oscar.work_hierarchy import enrich_work, classify_work_display
+    data = {"a": {"id": "a", "type": "Song", "relations": [rel("b", "Cycle")]},
+            "b": {"id": "b", "relations": [rel("c", "Whole")]},
+            "c": {"id": "c", "relations": []}}
+    resolved = enrich_work({"id": "a"}, data.get)
+    assert resolved["hierarchy_status"] == "complete"
+    assert resolved["ancestor_ids"] == ["b", "c"]
+    assert classify_work_display([resolved])["display"]
+    data["c"]["relations"] = [rel("a", "Song")]
+    assert enrich_work({"id": "a"}, data.get)["hierarchy_status"] == "incomplete"
+    assert enrich_work({"id": "missing"}, data.get)["hierarchy_status"] == "incomplete"
+
+
+def test_medium_enrichment_reuses_work_lookup_and_respects_budget():
+    from oscar.boxsets import enrich_medium_works
+    first = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    calls = []
+    def fetch(request, **kwargs):
+        identity = request.full_url.split("/work/")[1].split("?")[0]
+        calls.append(identity)
+        return {"id": identity, "type": "Song", "relations": []}
+    tracks = [{"number": str(i), "work_details": [{"id": identity, "title": "Song"}]}
+              for i, identity in enumerate([first, first, second], 1)]
+    result = {"matched_media": [{"tracks": tracks}]}
+    enrich_medium_works(result, fetch=fetch, budget=1)
+    assert calls == [first]
+    assert [t["work_details"][0]["hierarchy_status"] for t in tracks] == ["complete", "complete", "incomplete"]
+
+
+def test_official_work_type_identity_overrides_missing_label_and_rejects_conflicts():
+    from oscar.work_hierarchy import classify_work_display, SONG_TYPE_ID, SYMPHONY_TYPE_ID
+    assert classify_work_display([{"type_id": SONG_TYPE_ID}])["status"] == "flat_song"
+    assert classify_work_display([{"type_id": SYMPHONY_TYPE_ID}])["display"]
+    assert classify_work_display([{"type_id": SONG_TYPE_ID, "type": "Symphony"}])["status"] == "ambiguous"
+    assert classify_work_display([{"type_id": "unknown", "type": "Song"}])["status"] == "unresolved"

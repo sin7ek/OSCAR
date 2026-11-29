@@ -259,13 +259,16 @@ def test_conflicting_label_and_recordlabel_requires_manual_review(archive, monke
 def test_work_removal_requires_positive_flat_song_and_matching_identity():
     snapshot = {"profile": "standard", "disc_total": 1, "tracks": [{"tags": {
         "WORK": ["Song"], "MUSICBRAINZ_WORKID": ["w"], "MUSICBRAINZ_TRACKID": ["r"]}}]}
-    tracks = [{"recording_id": "r", "work_details": [{"id": "w", "title": "Song", "type": "Song", "parents": []}]}]
+    tracks = [{"recording_id": "r", "work_details": [{"id": "w", "title": "Song", "type": "Song", "type_id": "f061270a-2fd6-32f1-a641-f0f8676d14e6", "parents": [], "hierarchy_status": "complete"}]}]
     assert scan._work_removal_candidates(snapshot, tracks) == [("track", 1, "WORK", ["Song"], [])]
     for profile in ("classical", None):
         assert not scan._work_removal_candidates({**snapshot, "profile": profile}, tracks)
     assert not scan._work_removal_candidates({**snapshot, "disc_total": 2}, tracks)
     tracks[0]["work_details"][0]["type"] = None
+    assert scan._work_removal_candidates(snapshot, tracks) == [("track", 1, "WORK", ["Song"], [])]
+    type_id = tracks[0]["work_details"][0].pop("type_id")
     assert not scan._work_removal_candidates(snapshot, tracks)
+    tracks[0]["work_details"][0]["type_id"] = type_id
     tracks[0]["work_details"][0]["type"] = "Song"
     tracks[0]["work_details"][0]["parents"] = [{"id": "parent", "title": "Suite"}]
     assert not scan._work_removal_candidates(snapshot, tracks)

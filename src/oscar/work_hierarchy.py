@@ -90,6 +90,12 @@ _CLASSICAL_TYPES = frozenset({"symphony", "sonata", "concerto", "opera", "ballet
     "prelude", "nocturne", "string quartet", "symphonic poem", "motet"})
 
 
+# Official examples: https://musicbrainz.org/doc/MusicBrainz_API/Examples
+SONG_TYPE_ID = "f061270a-2fd6-32f1-a641-f0f8676d14e6"
+SYMPHONY_TYPE_ID = "174314aa-0aa4-30cf-96a6-50b281d8d208"
+WORK_TYPES_BY_ID = {SONG_TYPE_ID: "song", SYMPHONY_TYPE_ID: "symphony"}
+
+
 def classify_work_display(works: list[dict], *, classical_context: bool = False) -> dict:
     """Conservative first pass; preserve MBIDs even when display is suppressed.
 
@@ -104,9 +110,46 @@ def classify_work_display(works: list[dict], *, classical_context: bool = False)
     work = works[0]
     if len(work.get("parents") or []) == 1:
         return {"status": "structured", "display": True}
-    kind = str(work.get("type") or "").strip().casefold()
+    if work.get("has_parts"):
+        return {"status": "structured", "display": True}
+    label = str(work.get("type") or "").strip().casefold()
+    type_id = str(work.get("type_id") or "").lower()
+    kind = WORK_TYPES_BY_ID.get(type_id, label)
+    if type_id in WORK_TYPES_BY_ID and label and label != kind:
+        return {"status": "ambiguous", "display": classical_context or kind in _CLASSICAL_TYPES or label in _CLASSICAL_TYPES}
     if kind in _CLASSICAL_TYPES or classical_context:
         return {"status": "classical_standalone", "display": True}
-    if kind == "song":
+    if kind == "song" and (not type_id or type_id == SONG_TYPE_ID) and work.get("hierarchy_status") != "incomplete":
         return {"status": "flat_song", "display": False}
     return {"status": "unresolved", "display": False}
+
+
+def enrich_work(work, lookup, *, max_depth=6):
+    """Resolve the explicit parent graph; never interpret a failed lookup as absence."""
+    def visit(node, depth, chain):
+        identity = node.get("id")
+        if not identity or identity in chain or depth > max_depth:
+            return False, []
+        try:
+            payload = lookup(identity)
+        except (ValueError, RuntimeError, OSError):
+            return False, []
+        if not isinstance(payload, dict) or payload.get("id") != identity or not isinstance(payload.get("relations"), list):
+            return False, []
+        parents = parent_works(payload)
+        node.update({"type": payload.get("type"), "type_id": payload.get("type-id"),
+                     "parents": parents, "has_parts": any(isinstance(r, dict) and r.get("type") == "parts"
+                     and r.get("target-type") == "work" and r.get("direction") == "forward"
+                     for r in payload["relations"])})
+        complete = True
+        ancestors = []
+        for parent in parents:
+            ok, further = visit(parent, depth + 1, chain | {identity})
+            complete = complete and ok
+            ancestors.extend([parent["id"], *further])
+        return complete, list(dict.fromkeys(ancestors))
+    result = dict(work)
+    complete, ancestors = visit(result, 0, set())
+    result["hierarchy_status"] = "complete" if complete else "incomplete"
+    result["ancestor_ids"] = ancestors
+    return result
