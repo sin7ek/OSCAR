@@ -14,7 +14,7 @@ import subprocess
 from mutagen.flac import FLAC
 from oscar import archive_revision_boxset_apply as group
 from oscar.archive_revision_boxset import FIELDS
-from oscar import collection_catalog as catalog
+from oscar import collection_catalog as catalog, archive_metadata_scan as scanner
 
 _ID = re.compile(r"[0-9a-f]{32}\Z")
 
@@ -30,7 +30,7 @@ def compare_tags(original, revised, approved, *, field="LABEL"):
 
 def _compare_changes(original, revised, approved):
     """Return exact unexpected tag changes; case-insensitive Vorbis names."""
-    if not set(approved) <= set(FIELDS):
+    if not set(approved) <= set(FIELDS) | scanner.WORK_DISPLAY_FIELDS:
         raise ValueError("Unsupported verified metadata field")
     before, after = _tags(original), _tags(revised)
     expected = {**before, **{field: sorted(str(v) for v in values)
@@ -88,7 +88,7 @@ def verify(operation_id):
             operation_id + "-disc-" + str(entry["disc"]).zfill(2), recorded=entry["backup"])
         live = Path(entry["source"])
         changes = group.journal_changes(entry)
-        approved = {change["field"]: change["after"] for change in changes}
+        approved = {change["field"]: change["after"] for change in changes if change.get("scope") != "track"}
         errors = []
         track_count = None
         new_manifest = {}
@@ -112,7 +112,9 @@ def verify(operation_id):
             if old_manifest.get("disc_number") != disc:
                 errors.append("Journal disc position differs from original")
             for key in sorted(set(old_files) & set(new_files)):
-                differences = _compare_changes(original / key, revised / key, approved)
+                track_approved = {**approved, **{change["field"]: change["after"] for change in changes
+                                  if change.get("scope") == "track" and change["track"] == old_files[key]["track"]}}
+                differences = _compare_changes(original / key, revised / key, track_approved)
                 if differences:
                     errors.append(f"Track {key}: unexpected metadata differences in " +
                                   ", ".join(sorted(differences)))
