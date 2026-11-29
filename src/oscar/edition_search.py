@@ -106,12 +106,16 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
                 notices.append(f"MusicBrainz {field}: {exc}")
     discogs = []
     links = {}
+    discogs_status = "needs_identifiers"
     if catalog or barcode or pinned:
         if discogs_readonly.configured():
+            discogs_status = "unavailable"
             try:
                 found = _discogs_candidates(catalog, barcode, matrix, mastering_sid, mould_sid,
                                             discogs_release)
                 discogs = found["releases"]
+                if discogs or not found.get("errors"):
+                    discogs_status = "searched"
                 notices.extend(found.get("errors", []))
                 if found.get("truncated"):
                     notices.append("Discogs results were limited to 20 inspected releases. "
@@ -120,6 +124,7 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
             except (discogs_readonly.DiscogsError, musicbrainz.MusicBrainzError) as exc:
                 notices.append("Discogs cross-reference: " + str(exc))
         else:
+            discogs_status = "unconfigured"
             notices.append("Discogs lookup needs OSCAR_DISCOGS_PAT.")
     for release_id in links:
         add([{"id": release_id}], "linked_discogs_release")
@@ -174,6 +179,7 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
     except (ripping.RipError, OSError):
         notices.append("Edition search evidence could not be saved to the staging job.")
     return {"releases": ranked, "recommended": recommended, "notices": notices,
+            "discogs_status": discogs_status, "discogs_count": len(discogs),
             "unlinked_discogs": [item for item in discogs if not any(
                 reference["id"] == item["id"]
                 for release in ranked for reference in release["discogs"])]}

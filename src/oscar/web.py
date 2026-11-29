@@ -54,6 +54,8 @@ input[type=number]{width:120px}button{background:#bfd5ff;color:#091b35;border:0;
 .go-workflow-row button{padding:7px 12px;margin:6px 8px 0 0}
 .go-job-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:12px 0}
 .go-job-toolbar label{margin:0}.go-job-toolbar select{margin-left:6px}
+.go-steps{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.go-steps button[aria-current="step"]{outline:2px solid #bfd5ff;outline-offset:2px}
 .go-workflow-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .go-job-title{font-weight:700}.go-job-details{display:grid;gap:3px;min-width:0;flex:1 1 300px}
 .go-job-details small{display:block;overflow-wrap:anywhere}.go-job-state{color:#d2dff2;font-size:.85rem}
@@ -230,7 +232,7 @@ input[type=number]{width:120px}button{background:#bfd5ff;color:#091b35;border:0;
 <input id="go-job" maxlength="32" placeholder="Created automatically or paste existing Go job ID" style="width:350px;max-width:95%">
 <button type="button" id="go-advance">Check next safe step</button>
 <div id="go-result" aria-live="polite"></div>
-<h3>RipReview</h3>
+<h3 id="go-job-list-heading" tabindex="-1">RipReview</h3>
 <div class="go-job-toolbar">
 <label for="go-job-filter">Show <select id="go-job-filter"><option value="action">Needs attention</option><option value="reread">Read again</option><option value="audio_review">Review audio / data</option><option value="edition">Review edition / tags</option><option value="ready">Ready for archive review</option><option value="active">In progress</option><option value="done">Published</option><option value="all">All jobs</option></select></label>
 <label for="go-job-sort">Sort <select id="go-job-sort"><option value="updated">Recent activity</option><option value="created">Newest created</option><option value="priority">Priority</option><option value="album">Album A–Z</option><option value="id">Job ID</option></select></label>
@@ -1293,6 +1295,48 @@ async function showMedium(stableId, releaseId){
   enrichNamesAutomatically(area);
  }catch(error){status.textContent='Could not retrieve medium: '+error.message}
 }
+function renderStagedVerification(target,data){
+ target.replaceChildren();
+ const summary=document.createElement('p');
+ summary.textContent='Report: '+data.status+' · '+(data.flac_count??'?')+
+    '/'+(data.expected_tracks??'?')+' FLAC · ripping errors: '+(data.ripping_errors??'?')+
+    ' · CUE references match: '+(data.cue?.references_match?'yes':'no')+
+    (data.error?' · '+data.error:'');
+ target.append(summary);
+ if(data.ctdb){
+  const ctdb=document.createElement('p');
+  const result=data.ctdb;
+  ctdb.textContent='CTDB: '+result.status.replaceAll('_',' ')+
+   (result.confidence!=null?' · '+result.confidence+'/'+result.total+' confidence':'')+
+   (result.cue_layout==='cd_extra_full_toc'?' · CD-Extra: full-disc TOC, audio verification only':
+    result.cue_layout==='cd_extra_audio_session'?' · CD-Extra audio session only':'')+
+   (result.message?' · '+result.message:'');
+  target.append(ctdb);
+ }
+ if(data.tracks?.length){
+  const table=document.createElement('table');table.style.width='100%';
+  const header=document.createElement('tr');
+  for(const h of ['Track','AR v1','AR v2','SHA-256','FLAC decode','Result']){
+   const cell=document.createElement('th');cell.textContent=h;cell.style.textAlign='left';
+   cell.style.padding='6px';header.append(cell);
+  }table.append(header);
+  for(const track of data.tracks){
+   const tr=document.createElement('tr');
+   const ar=v=>{const a=track.accuraterip?.[v];
+     return !a?'—':a.status==='accurately_ripped'?'Matched ('+a.confidence+')':a.status};
+   for(const value of [track.number,ar('v1'),ar('v2'),
+                       track.sha256_matches?'✓':'✗',track.flac_decodes?'✓':'✗',
+                       track.checks_passed?'Passed':'Review']){
+    const td=document.createElement('td');td.textContent=String(value);
+    td.style.padding='6px';td.style.borderBottom='1px solid #324253';tr.append(td);
+   }table.append(tr);
+  }
+  target.append(table);
+ }
+ const note=document.createElement('p');
+ note.textContent=(data.notes||[]).join(' ');
+ target.append(note);
+}
 async function verifyExistingJob(jobOverride=null, targetOverride=null){
  const target=targetOverride||document.getElementById('verify-output');
  const job=(jobOverride||document.getElementById('verify-job').value).trim().toLowerCase();
@@ -1312,46 +1356,7 @@ async function verifyExistingJob(jobOverride=null, targetOverride=null){
     if(data.status==='running')setTimeout(()=>poll().catch(e=>target.textContent=e.message),2500);
     return;
    }
-   target.replaceChildren();
-   const summary=document.createElement('p');
-   summary.textContent='Report: '+data.status+' · '+(data.flac_count??'?')+
-      '/'+(data.expected_tracks??'?')+' FLAC · ripping errors: '+(data.ripping_errors??'?')+
-      ' · CUE references match: '+(data.cue?.references_match?'yes':'no')+
-      (data.error?' · '+data.error:'');
-   target.append(summary);
-   if(data.ctdb){
-    const ctdb=document.createElement('p');
-    const result=data.ctdb;
-    ctdb.textContent='CTDB: '+result.status.replaceAll('_',' ')+
-     (result.confidence!=null?' · '+result.confidence+'/'+result.total+' confidence':'')+
-     (result.cue_layout==='cd_extra_full_toc'?' · CD-Extra: full-disc TOC, audio verification only':
-      result.cue_layout==='cd_extra_audio_session'?' · CD-Extra audio session only':'')+
-   (result.message?' · '+result.message:'');
-    target.append(ctdb);
-   }
-   if(data.tracks?.length){
-    const table=document.createElement('table');table.style.width='100%';
-    const header=document.createElement('tr');
-    for(const h of ['Track','AR v1','AR v2','SHA-256','FLAC decode','Result']){
-     const cell=document.createElement('th');cell.textContent=h;cell.style.textAlign='left';
-     cell.style.padding='6px';header.append(cell);
-    }table.append(header);
-    for(const track of data.tracks){
-     const tr=document.createElement('tr');
-     const ar=v=>{const a=track.accuraterip?.[v];
-       return !a?'—':a.status==='accurately_ripped'?'Matched ('+a.confidence+')':a.status};
-     for(const value of [track.number,ar('v1'),ar('v2'),
-                         track.sha256_matches?'✓':'✗',track.flac_decodes?'✓':'✗',
-                         track.checks_passed?'Passed':'Review']){
-      const td=document.createElement('td');td.textContent=String(value);
-      td.style.padding='6px';td.style.borderBottom='1px solid #324253';tr.append(td);
-     }table.append(tr);
-    }
-    target.append(table);
-   }
-   const note=document.createElement('p');
-   note.textContent=(data.notes||[]).join(' ');
-   target.append(note);
+   renderStagedVerification(target,data);
    if(data.status==='checks_passed'){
     continueAdvanced(target,'Next: preview MusicBrainz tags',{'metadata-job':job,'metadata-release':'','metadata-matrix':''},
      'metadata-preview-btn',{focus:'metadata-release'});
@@ -1364,7 +1369,7 @@ document.getElementById('verify-start').onclick=()=>verifyExistingJob();
 
 let reviewedMetadata=null;
 function metadataElement(tag,text){const e=document.createElement(tag);e.textContent=String(text??'—');return e;}
-function renderRipGenreEvidence(panel, state, headers, afterDecision){
+function renderRipGenreEvidence(panel, state, headers, afterDecision=null){
  panel.replaceChildren(metadataElement('h3','Web genre evidence'));
  const controls=[];
  const chosen=[];
@@ -1375,8 +1380,9 @@ function renderRipGenreEvidence(panel, state, headers, afterDecision){
  }
  for(const [index,claim] of state.claims.entries()){
   const row=metadataElement('article','');
-  const heading=metadataElement('label',claim.genre+' · '+claim.scope);
-  if(claim.scope==='album'&&state.status==='ready'){
+  const heading=metadataElement(afterDecision?'label':'p',claim.genre+' · '+claim.scope+
+   (state.selected.includes(index)?' · selected':''));
+  if(afterDecision&&claim.scope==='album'&&state.status==='ready'){
    const input=document.createElement('input');input.type='checkbox';input.value=String(index);
    heading.prepend(input);
    chosen.push(input);
@@ -1386,7 +1392,7 @@ function renderRipGenreEvidence(panel, state, headers, afterDecision){
   link.href=claim.url;link.target='_blank';link.rel='noopener noreferrer';
   row.append(heading,excerpt,link);panel.append(row);
  }
- if(['approved','automatic','skipped'].includes(state.status))return;
+ if(!afterDecision||['approved','automatic','skipped'].includes(state.status))return;
  async function save(selected){
   if(!panel.isConnected)return;
   controls.forEach(button=>button.disabled=true);
@@ -3384,6 +3390,7 @@ document.getElementById('recovery-create').onclick=async()=>{
  }catch(error){out.textContent='Recovery creation blocked: '+error.message}
 };
 let goPoll=null;
+let goAdvanceGeneration=0;
 let goSessionHeaders=null;
 let goDashboardRefresh=null;
 async function startGoForDrive(stableId){
@@ -3855,7 +3862,7 @@ async function openTrackedReview(id, previousMessage='', expectedMedium=null){
     ()=>openTrackedReview(id),()=>openTrackedReview(id));
    return;
   }
-  if(job.phase!=='RELEASE_ACCEPTED' || !job.accepted_release_id){
+  if(!job.accepted_release_id){
    actions.append(metadataElement('p',job.next_action||'This job needs review.'));
    addGoAction(actions,'Continue in Go!',()=>continueJobInGo(id));
    return;
@@ -3873,7 +3880,8 @@ async function openTrackedReview(id, previousMessage='', expectedMedium=null){
      ', but you were reviewing CD '+expectedMedium+'. Check the physical disc before continuing.'));
    }else{
     actions.append(metadataElement('p','Disc ID is attached to CD '+info.matched_medium_position+'.'));
-    addGoAction(actions,'Continue tagging in Go!',()=>continueJobInGo(id));
+    addGoAction(actions,job.phase==='RELEASE_ACCEPTED'?'Continue tagging in Go!':'Return to Go!',
+     ()=>continueJobInGo(id));
    }
   }else{
    const available=info.media.filter(medium=>medium.compatible);
@@ -3941,14 +3949,19 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
  const prefix=output.closest('#review-job-detail')?'review-pressing':'go-pressing';
  goPhysicalDrafts.set(job,draft);
  const toggle=document.createElement('input');
- toggle.type='checkbox';toggle.checked=Boolean(draft.enabled);
+ toggle.type='checkbox';toggle.checked=Boolean(draft.enabled || releaseSelect);
  toggle.id=prefix+'-identifiers';
  const label=metadataElement('label','Use catalog, barcode and optional other identifiers');
  label.htmlFor=toggle.id;
- output.append(toggle,label);
  const fields=document.createElement('fieldset');
- fields.hidden=!toggle.checked;
- toggle.onchange=()=>{draft.enabled=toggle.checked;fields.hidden=!toggle.checked};
+ if(releaseSelect){
+  fields.append(metadataElement('legend','Compare your CD with MusicBrainz and Discogs'));
+  fields.append(metadataElement('p','Enter the catalog number or barcode printed on your CD to search Discogs, or enter a known Discogs release. Add the matrix or SID codes to compare pressing variants.'));
+ }else{
+  output.append(toggle,label);
+  fields.hidden=!toggle.checked;
+  toggle.onchange=()=>{draft.enabled=toggle.checked;fields.hidden=!toggle.checked};
+ }
  for(const [key,labelText,maxLength] of [
   ['catalog','Printed catalog number',100],['barcode','Printed barcode',30],
   ['matrix','Matrix/runout',250],['mastering_sid','Mastering SID',32],
@@ -3970,16 +3983,31 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
   if(!headers)return;
   const body=Object.fromEntries(['catalog','barcode','matrix','mastering_sid','mould_sid','discogs_release']
    .map(key=>[key,draft[key]||'']));
+  body.include_in_go_review=Boolean(releaseSelect);
   const generation=++searchGeneration;
-  search.disabled=true;results.textContent='Comparing MusicBrainz and Discogs…';
+  search.disabled=true;results.textContent='Searching for editions…';
   try{
    const response=await fetch('/api/rip/jobs/'+job+'/edition-search',{method:'POST',
     headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
    const data=await response.json();
    if(generation!==searchGeneration)return;
    if(!response.ok)throw Error(data.detail);
+   if(releaseSelect){
+    for(const candidate of data.go_candidates||[]){
+     if(!Array.from(releaseSelect.options).some(option=>option.value===candidate.release_id)){
+      appendGoCandidate(releaseSelect,candidate);
+     }
+    }
+   }
    results.replaceChildren(metadataElement('p',data.recommended?
     'Suggested edition for review':'No single edition stands out. Review the candidates.'));
+   const discogsStatus={
+    searched:'Discogs searched · '+data.discogs_count+' CD release(s) inspected',
+    needs_identifiers:'Discogs needs a printed catalog number, barcode, or known release ID.',
+    unconfigured:'Discogs is unavailable until it is configured.',
+    unavailable:'Discogs search could not complete.'
+   }[data.discogs_status];
+   if(discogsStatus)results.append(metadataElement('p',discogsStatus));
    for(const note of data.notices)results.append(metadataElement('p',note));
    const regions=new Intl.DisplayNames(['en'],{type:'region'});
    for(const release of data.releases){
@@ -4018,7 +4046,9 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
     const select=releaseSelect;
     if(select&&Array.from(select.options).some(option=>option.value===release.id)){
      addGoAction(row,'Select for Go! release review',()=>{
-      select.value=release.id;select.focus();
+      select.value=release.id;
+      select.dispatchEvent(new Event('change'));
+      select.focus();
      });
     }else{
      continueAdvanced(row,'Preview MusicBrainz tags',
@@ -4070,24 +4100,34 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
   externalSearch('VGMdb','vgmdb.net/album/',()=>[draft.catalog]));
  fields.append(sources);
  output.append(fields);
- return ()=>draft.enabled?draft.matrix||'':'';
+ return ()=>releaseSelect||draft.enabled?draft.matrix||'':'';
+}
+
+function appendGoCandidate(select,candidate){
+ const label=[candidate.title||candidate.release_id,candidate.date,candidate.release_id]
+  .filter(Boolean).join(' · ');
+ select.append(new Option(label,candidate.release_id));
 }
 
 function renderSemiReleaseSelection(output,id,data,afterAccept,afterDefer){
+   const state=data.workflow||{};
+   if(!goPhysicalDrafts.has(id)){
+    goPhysicalDrafts.set(id,{matrix:state.matrix_runout||'',...state.edition_identifiers});
+   }
    const label=document.createElement('label');
-   label.textContent='Review the MusicBrainz candidate (this is NOT physical-edition verification)';
+   label.textContent='MusicBrainz release for tagging';
    const select=document.createElement('select');
-   label.append(select);output.append(label);
+   select.append(new Option('Choose a MusicBrainz release',''));
    for(const candidate of data.candidates||[]){
-    const option=document.createElement('option');
-    option.value=candidate.release_id;
-    option.textContent=(candidate.title||candidate.release_id)+' · '+candidate.release_id;
-    select.append(option);
+    appendGoCandidate(select,candidate);
    }
    select.value=data.release_id||'';
    const matrixValue=renderGoPhysicalFields(output,id,()=>select.value,select);
+   label.append(select);output.append(label);
    const accept=document.createElement('button');accept.type='button';
-   accept.textContent='Accept selected INFERRED release (no tags or publication)';
+   accept.textContent='Accept selected release and continue';
+   select.onchange=()=>{accept.disabled=!select.value};
+   select.onchange();
    accept.onclick=async()=>{
     const release_id=select.value;
     if(!release_id||!window.confirm(
@@ -4124,23 +4164,164 @@ function renderSemiReleaseSelection(output,id,data,afterAccept,afterDefer){
    output.append(defer);
 }
 
+function pauseGoPolling(){
+ ++goAdvanceGeneration;
+ if(goPoll)clearTimeout(goPoll);
+ goPoll=null;
+}
+
+function editGoChoice(button, id, headers, action){
+ button.disabled=true;
+ pauseGoPolling();
+ return reviewRequest('/api/workflow/jobs/'+id+'/review',headers,{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})
+ }).then(()=>{
+  if(!button.isConnected)return;
+  goSessionHeaders=headers;
+  return goAdvance();
+ }).catch(error=>{
+  if(!button.isConnected)return;
+  button.disabled=false;
+  button.after(metadataElement('p',error.message));
+ });
+}
+
+function renderGoSteps(root, id, state, data, headers, live){
+ const labels={rip:'Rip',verify:'Verification',edition:'Edition',genres:'Web genres',
+  tags:'Tagged copy',archive:'Archive'};
+ const phase=state.phase||'';
+ const archiveStarted=phase.startsWith('ARCHIVE_');
+ const stage=archiveStarted?'archive':phase.startsWith('METADATA_')?'tags':
+  data.genre_evidence?'genres':phase==='RELEASE_ACCEPTED'?'tags':
+  ['RELEASE_REVIEW_PENDING','DEFERRED_REVIEW'].includes(phase)?'edition':
+  phase==='VERIFICATION_PENDING'?'verify':'rip';
+ const sequence=['rip','verify','edition',...(state.has_genre_review||data.genre_evidence?['genres']:[]),
+  'tags','archive'];
+ const nav=metadataElement('nav','');
+ nav.className='go-steps';
+ nav.setAttribute('aria-label','Go! workflow steps');
+ const past=metadataElement('section','');
+ past.hidden=true;
+ root.append(nav,live,past);
+ let current=sequence.indexOf(stage);
+ let viewing=current;
+ let paused=false;
+ let revision=0;
+ const ripPath='/api/rip/jobs/'+id;
+ const release=state.accepted_release_id||state.proposed_release_id;
+
+ async function inspect(step, token){
+  const result=metadataElement('div','');
+  past.append(result);
+  try{
+   if(step==='rip'){
+    const rip=await reviewRequest(ripPath,headers);
+    result.textContent='Extraction: '+rip.status.replaceAll('_',' ')+
+     (rip.disc_id?' · Disc ID '+rip.disc_id:'');
+   }
+   if(step==='verify'){
+    const report=await reviewRequest(ripPath+'/verification',headers);
+    renderStagedVerification(result,report);
+    continueAdvanced(result,'Open staging verification',{'verify-job':id},'verify-start',
+     {focus:'verify-start'});
+   }
+   if(step==='edition'){
+    result.textContent=release?'MusicBrainz release '+release:'No MusicBrainz release saved.';
+    if(release){
+     const link=metadataElement('a','View MusicBrainz release');
+     link.href='https://musicbrainz.org/release/'+release;
+     link.target='_blank';link.rel='noopener noreferrer';
+     result.append(metadataElement('p',''),link);
+    }
+    if(state.accepted_release_id){
+     addGoAction(result,'Check or link Disc ID in MusicBrainz',()=>openTrackedReview(id));
+    }
+    if(state.can_step_back){
+     const edit=addGoAction(result,'Change edition for this rip',()=>editGoChoice(edit,id,headers,'step_back'));
+    }
+   }
+   if(step==='genres'){
+    const report=await reviewRequest('/api/go/jobs/'+id+'/genre-evidence?release_id='+
+     encodeURIComponent(release),headers);
+    if(token!==revision)return;
+    renderRipGenreEvidence(result,report,headers);
+    if(state.can_step_back&&state.metadata_copy_id&&report.claims.some(claim=>claim.scope==='album')){
+     const edit=addGoAction(result,'Change web genre choices',()=>editGoChoice(edit,id,headers,'reopen_genres'));
+    }
+   }
+   if(step==='tags'){
+    if(!state.metadata_copy_id){result.textContent='No tagged staging copy recorded.';return}
+    const copy=await reviewRequest(ripPath+'/metadata/copies/'+state.metadata_copy_id,headers);
+    result.textContent='Tagged copy '+state.metadata_copy_id+' · '+copy.status.replaceAll('_',' ')+
+     (copy.track_count?' · '+copy.track_count+' tracks':'');
+   }
+  }catch(error){
+   result.textContent='Saved '+labels[step].toLowerCase()+' details unavailable: '+error.message;
+  }
+ }
+
+ function show(index){
+  const token=++revision;
+  viewing=index;
+  live.hidden=index!==current;
+  past.hidden=index===current;
+  past.replaceChildren();
+  draw();
+  nav.querySelector('[aria-current="step"]')?.focus();
+  if(index===current){
+   if(paused){paused=false;goSessionHeaders=headers;goAdvance()}
+   return;
+  }
+  if(goPoll)paused=true;
+  pauseGoPolling();
+  past.append(metadataElement('h3',labels[sequence[index]]+' · saved details'));
+  inspect(sequence[index],token);
+ }
+
+ function draw(){
+  nav.replaceChildren();
+  addGoAction(nav,'Step back',()=>{
+   if(viewing>0)show(viewing-1);
+   else document.getElementById('go-job-list-heading').focus();
+  });
+  sequence.slice(0,current+1).forEach((step,index)=>{
+   const button=addGoAction(nav,labels[step],()=>show(index));
+   if(index===viewing)button.setAttribute('aria-current','step');
+  });
+ }
+ draw();
+ return {openArchive(){
+  const wasViewingCurrent=viewing===current;
+  current=sequence.indexOf('archive');
+  if(wasViewingCurrent)show(current);
+  else draw();
+ }};
+}
+
 async function goAdvance(){
- const output=document.getElementById('go-result');
+ const root=document.getElementById('go-result');
  const id=document.getElementById('go-job').value.trim().toLowerCase();
- if(!/^[a-f0-9]{32}$/.test(id)){output.textContent='Enter a valid Go rip job ID.';return}
+ if(!/^[a-f0-9]{32}$/.test(id)){root.textContent='Enter a valid Go rip job ID.';return}
  const headers=goSessionHeaders||requestAuthHeaders('Advance verified Go workflow');
  if(!headers)return;
+ const generation=++goAdvanceGeneration;
  try{
   const response=await fetch('/api/go/jobs/'+id+'/advance',{method:'POST',headers});
   const data=await response.json();
+  if(generation!==goAdvanceGeneration)return;
   if(!response.ok)throw new Error(data.detail||'Go step failed');
   const state=data.workflow||{};
-  output.replaceChildren();
+  root.replaceChildren();
+  const output=metadataElement('div','');
+  const steps=renderGoSteps(root,id,state,data,headers,output);
   const summary=document.createElement('p');
   summary.textContent=(state.working_title?state.working_title+' · ':'')+'Job '+id+' · '+state.phase+' · '+state.identification_mode+
    ' · '+data.action;output.append(summary);
   const explanation=document.createElement('p');
   explanation.textContent=data.message||state.next_action||'Review needed';output.append(explanation);
+  if(state.can_step_back){
+   const back=addGoAction(output,'Change edition for this rip',()=>editGoChoice(back,id,headers,'step_back'));
+  }
   if(data.release_id){
    const selected=document.createElement('p');
    selected.textContent=(data.action==='semi_release_accepted'?'Operator accepted release ':'MusicBrainz release ')+data.release_id+
@@ -4152,6 +4333,7 @@ async function goAdvance(){
   }
   if(state.identification_mode==='semi_automatic' &&
      state.accepted_release_id && state.release_match_status==='INFERRED_OPERATOR_ACCEPTED'){
+   addGoAction(output,'Check or link Disc ID in MusicBrainz',()=>openTrackedReview(id));
    const metaRefresh=document.createElement('button');
    metaRefresh.type='button';
    metaRefresh.textContent='Refresh metadata from MusicBrainz (compare, no writes)';
@@ -4337,6 +4519,7 @@ async function goAdvance(){
      const response=await fetch('/api/go/jobs/'+id+'/archive/preview',{method:'POST',headers:auth});
      const info=await response.json();
      if(!response.ok)throw new Error(info.detail||'Archive review unavailable');
+     if(!previewButton.isConnected)return;
      const r=info.archive_review||{};
      let p=info.publication_plan||{};
      const section=document.createElement('section');
@@ -4437,13 +4620,14 @@ async function goAdvance(){
      };
      displayedReview=section;
      output.append(section);
+     steps.openArchive();
     }catch(err){const error=document.createElement('p');
      error.textContent='Archive preview unavailable: '+err.message;output.append(error)}
     finally{previewButton.disabled=false}
    };
   }
   if(data.action==='secure_physical_review' ||
-     (data.action==='missing_release' && state.identification_mode!=='best_guess')){
+     (data.action==='missing_release' && state.identification_mode==='secure')){
    const candidates=data.candidates||[];
    const select=document.createElement('select');
    select.setAttribute('aria-label','MusicBrainz release to compare');
@@ -4455,7 +4639,8 @@ async function goAdvance(){
    if(candidates.length)output.append(select);
    renderGoPhysicalFields(output,id,()=>select.value);
   }
-  if(data.action==='semi_release_review'){
+  if(data.action==='semi_release_review' ||
+     (data.action==='missing_release' && state.identification_mode==='semi_automatic')){
    renderSemiReleaseSelection(output,id,data,goAdvance,goAdvance);
   }
   if(data.action==='genre_review'||(data.action==='genre_search_running'&&state.identification_mode==='semi_automatic')){
@@ -4471,8 +4656,9 @@ async function goAdvance(){
    if(goPoll)clearTimeout(goPoll);goPoll=null;goSessionHeaders=null;
   }
  }catch(error){
+  if(generation!==goAdvanceGeneration)return;
   if(goPoll)clearTimeout(goPoll);goPoll=null;goSessionHeaders=null;
-  output.textContent='Go controller stopped safely: '+error.message;
+  root.textContent='Go controller stopped safely: '+error.message;
  }
 }
 document.getElementById('go-advance').onclick=goAdvance;

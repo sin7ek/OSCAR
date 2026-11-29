@@ -61,22 +61,41 @@ def save(job_id, disc_id, method, releases, *, identifiers=None, suggested=None,
             temp.unlink(missing_ok=True)
 
 
+def _read(directory, job_id, disc_id, method):
+    file = directory / _FILES[method]
+    if file.is_symlink() or not file.is_file():
+        return None
+    try:
+        if file.stat().st_size > 2_000_000:
+            return None
+        report = json.loads(file.read_text(encoding="utf-8"))
+        if (report.get("job_id") == job_id and report.get("disc_id") == disc_id
+                and report.get("method") == method):
+            return report
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def saved_identifiers(job_id, disc_id):
+    report = _read(verification._safe_job(job_id), job_id, disc_id, "combined_search") or {}
+    identifiers = report.get("identifiers")
+    if not isinstance(identifiers, dict):
+        return {}
+    return {key: value for key, value in identifiers.items()
+            if key in _FIELDS and isinstance(value, (int, str)) and value}
+
+
 def for_release(directory, job_id, disc_id, release_id):
     """Include only evidence for this copy's actual release and saved disc."""
     if not disc_id:
         return None
     results = []
-    for method, filename in _FILES.items():
-        file = directory / filename
-        if file.is_symlink() or not file.is_file():
+    for method in _FILES:
+        report = _read(directory, job_id, disc_id, method)
+        if report is None:
             continue
         try:
-            if file.stat().st_size > 2_000_000:
-                continue
-            report = json.loads(file.read_text(encoding="utf-8"))
-            if (report.get("job_id") != job_id or report.get("disc_id") != disc_id
-                    or report.get("method") != method):
-                continue
             evidence = report["candidates"].get(release_id.lower())
             if evidence is not None:
                 results.append({

@@ -503,18 +503,23 @@ def search_discogs_pressings(body: DiscogsPressingSearch, request: Request,
 
 class EditionSearchRequest(DiscogsPressingSearch):
     discogs_release: str = Field(default="", max_length=300)
+    include_in_go_review: bool = False
 
 
 @app.post("/api/rip/jobs/{job_id}/edition-search")
 def search_staged_disc_editions(job_id: str, body: EditionSearchRequest, request: Request,
                                 x_oscar_rip_token: str | None = Header(default=None)):
-    from oscar import discogs_readonly, edition_search, ripping
+    from oscar import discogs_readonly, edition_search, ripping, workflow_ledger
     from oscar.go_controller import GoError
 
     _rip_auth(x_oscar_rip_token, request)
     try:
-        return edition_search.search(job_id, **body.model_dump())
-    except (discogs_readonly.DiscogsError, ripping.RipError, GoError, OSError, ValueError, KeyError) as exc:
+        result = edition_search.search(job_id, **body.model_dump(exclude={"include_in_go_review"}))
+        if body.include_in_go_review:
+            result["go_candidates"] = workflow_ledger.add_semi_search_candidates(job_id, result["releases"])
+        return result
+    except (discogs_readonly.DiscogsError, ripping.RipError, GoError, workflow_ledger.WorkflowError,
+            OSError, ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
@@ -1635,7 +1640,7 @@ def collection_reconcile_approved_labels(request: Request,
 
 
 class WorkflowReviewAction(BaseModel):
-    action: str = Field(pattern=r"^(defer|resume|reopen_edition)$")
+    action: str = Field(pattern=r"^(defer|resume|reopen_edition|step_back|reopen_genres)$")
 
 
 @app.post("/api/workflow/jobs/{job_id}/register")
@@ -1665,9 +1670,12 @@ def workflow_refresh(job_id: str, request: Request,
 @app.post("/api/workflow/jobs/{job_id}/review")
 def workflow_review(job_id: str, body: WorkflowReviewAction, request: Request,
                     x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import go_genre_evidence
     from oscar.workflow_ledger import WorkflowError, review_action
     _rip_auth(x_oscar_rip_token,request)
     try:
+        if body.action == "reopen_genres":
+            return go_genre_evidence.reopen(job_id)
         return review_action(job_id,body.action)
     except (WorkflowError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409,detail=str(exc)) from exc

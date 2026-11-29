@@ -1,6 +1,6 @@
 # OSCAR — Development progress dashboard
 
-Updated 2026-11-28 after the [deployment and Tower evidence](PROJECT_STATUS.md#genre-evidence-follow-up). See the [work document](PROJECT_STATUS.md) for evidence and decisions and the [developer handoff](DEVELOPER_HANDOFF.md) for the next development session.
+Updated 2026-11-29. See the [work document](PROJECT_STATUS.md) for evidence and decisions and the [developer handoff](DEVELOPER_HANDOFF.md) for the next development session.
 
 ## Progress by area
 
@@ -16,7 +16,7 @@ Percentages are editorial maturity estimates. The evidence column distinguishes 
 | Classical metadata | **80%** | `████████░░` | Boulez LABEL verified. Both boxsets have completed country revisions and DE on all 153 FLACs. Collection shows Classical from the publishing profile. Embedded GENRE and full country revision integrity Verify remain open. |
 | Archive publishing | **90%** | `█████████░` | Reviewed publications and revisions observed. Operator reports artwork working. Validate embedded artwork and the CD-Extra data supplement separately. |
 | Independent AccurateRip / CTDB | **65%** | `██████▌░░░` | Mahler recovery matched 17/17 independently. Machines in Motion matched CTDB 5/5 on Tower. Get the Hits 2 matched automatic CTDB 45/46 and carried the evidence into publication. The [external FLAC verifier](EXTERNAL_VERIFICATION.md) matched Ruffneck Collection Part IV on Tower (CTDB 5/7, 16/16 FLACs checked). The Collection UI matched Ruffneck Collection Part VII on Tower (CTDB 6/6, 19/19 FLACs checked). Saved external verification reports have a visible list in the Collection overview. The folder picker change, saved reports and wider layout coverage still need Tower coverage. |
-| Automatic end-to-end workflow | **60%** | `██████░░░░` | Automatic CTDB ran during a Tower workflow and reached the published SOURCES.txt. Go! still retains configured review gates. |
+| Automatic end-to-end workflow | **60%** | `██████░░░░` | Tower observed automatic start on insertion and CTDB through publication. [Guided edition search and Step back](PROJECT_STATUS.md#guided-go-edition-review) are implemented and await Tower acceptance. |
 | Recovery, resume & cleanup | **50%** | `█████░░░░░` | Tower showed inline verification and protection for both Anastacia revisions. Verified deletion, manual deletion and controlled interruption need separate acceptance. |
 | Local & multi-platform collection management | **35%** | `███▌░░░░░░` | Tower shows both Équinoxe pressings separately, including the undated edition. Folder navigation and MusicBrainz OAuth remain open. |
 

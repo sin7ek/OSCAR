@@ -531,6 +531,9 @@ def advance(job_id, *, lookup=None, verify_start=None,
             copy_status=metadata_copy_status, copy_inspect=metadata_copy_inspect)
     if phase != "RELEASE_REVIEW_PENDING":
         return {"workflow":workflow, "action":"review_required"}
+    if workflow["identification_mode"] == "semi_automatic":
+        from oscar import edition_provenance
+        workflow["edition_identifiers"] = edition_provenance.saved_identifiers(job_id, workflow["disc_id"])
     if workflow["identification_mode"] == "semi_automatic" and workflow["proposed_release_id"]:
         return {"workflow":workflow, "action":"semi_release_review",
                 "candidates": workflow["candidate_options"],

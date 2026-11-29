@@ -1,8 +1,14 @@
 # OSCAR — project work document
 
-## Current status — 2026-11-28
+## Current status — 2026-11-29
 
 See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer handoff](DEVELOPER_HANDOFF.md) for starting the next session.
+
+### Guided Go! edition review
+
+- **Tower observation:** *Sick & Twisted* started on insertion and reached archive review with 15 verified tracks and automatic CTDB 12/13. The accepted MusicBrainz release lacked a catalog number. Published SOURCES.txt shows only Disc ID/TOC edition lookup. The local web evidence classified Hardcore as band-level and no GENRE tag was applied.
+- **Implementation:** Semi Automatic shows identifier comparison in edition review. MusicBrainz and Discogs results can add supported tagging candidates, and the UI reports whether Discogs ran. Go! exposes **Step back** and earlier saved steps across modes, and a shortcut to link the saved Disc ID for an accepted Semi Automatic release. Before publication, an operator can reopen the accepted edition or the web genre decision. Existing rip and tagged staging files are preserved.
+- **Tower acceptance pending:** Open a still-unpublished Semi Automatic job. Search a printed catalog number and check the Discogs outcome. Accept a candidate and open the archive preview after tagging. Step back through the saved steps, reopen edition or web genre choices and verify a fresh copy is produced without a new extraction. The published *Sick & Twisted* can exercise read-only navigation and Disc ID linking while its verified staging evidence is available.
 
 ### Genre evidence follow-up
 

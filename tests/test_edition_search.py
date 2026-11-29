@@ -31,6 +31,7 @@ def test_discogs_link_and_pressing_evidence_rank_musicbrainz_candidates(monkeypa
     monkeypatch.setattr(search, "_discogs_links", lambda _: {first: {4709815}} if linked else {})
     result = search.search("a" * 32, catalog="800 025-2", barcode=barcode,
                            matrix="800 025-2 02", mastering_sid="", mould_sid="")
+    assert (result["discogs_status"], result["discogs_count"]) == ("searched", 1)
     assert result["recommended"] == (None if conflict else first)
     release = next(row for row in result["releases"] if row["id"] == first)
     assert release["country"] == "CA"
