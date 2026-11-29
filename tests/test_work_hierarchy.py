@@ -138,3 +138,11 @@ def test_medium_enrichment_reuses_work_lookup_and_respects_budget():
     enrich_medium_works(result, fetch=fetch, budget=1)
     assert calls == [first]
     assert [t["work_details"][0]["hierarchy_status"] for t in tracks] == ["complete", "complete", "incomplete"]
+
+
+def test_official_work_type_identity_overrides_missing_label_and_rejects_conflicts():
+    from oscar.work_hierarchy import classify_work_display, SONG_TYPE_ID, SYMPHONY_TYPE_ID
+    assert classify_work_display([{"type_id": SONG_TYPE_ID}])["status"] == "flat_song"
+    assert classify_work_display([{"type_id": SYMPHONY_TYPE_ID}])["display"]
+    assert classify_work_display([{"type_id": SONG_TYPE_ID, "type": "Symphony"}])["status"] == "ambiguous"
+    assert classify_work_display([{"type_id": "unknown", "type": "Song"}])["status"] == "unresolved"
