@@ -1,8 +1,14 @@
 # OSCAR — project work document
 
-## Current status — 2026-11-28
+## Current status — 2026-11-29
 
 See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer handoff](DEVELOPER_HANDOFF.md) for starting the next session.
+
+### Guided Go! edition review
+
+- **Tower observation:** *Sick & Twisted* started on insertion and reached archive review with 15 verified tracks and automatic CTDB 12/13. The accepted MusicBrainz release lacked a catalog number. Published SOURCES.txt shows only Disc ID/TOC edition lookup. The local web evidence classified Hardcore as band-level and no GENRE tag was applied.
+- **Implementation:** Semi Automatic now shows identifier comparison during edition review. The existing lookup compares MusicBrainz and Discogs, reports whether Discogs ran, and adds supported MusicBrainz results to the job's candidates. **Step back to edition review** resets the active selection before archive publication and keeps existing rip and tagged staging files.
+- **Tower acceptance pending:** Open a still-unpublished Semi Automatic job. Run the printed catalog search and check the Discogs outcome. Accept a candidate, let tagging finish, open the archive preview, then step back. Verify that the identifiers reappear and that accepting again produces a fresh copy without a new extraction. The already-published *Sick & Twisted* remains a fixture for the earlier workflow.
 
 ### Genre evidence follow-up
 

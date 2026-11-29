@@ -320,6 +320,83 @@ def test_go_semi_metadata_handoff_is_durable_single_copy(rig):
                 if e["reason"] == "metadata_copy_reserved_before_worker"]) == 1
 
 
+def test_go_missing_release_search_can_supply_a_review_candidate(rig, monkeypatch):
+    from oscar import edition_provenance, edition_search
+
+    rig[1]["mode"] = "semi_automatic"
+    job_id = _finish(rig)
+    rig[2]["status"] = "checks_passed"
+    assert go.advance(job_id, lookup=lambda *_: {"releases": []})["action"] == "missing_release"
+
+    def search(job, **identifiers):
+        assert job == job_id
+        assert identifiers["catalog"] == "MR 001"
+        edition_provenance.save(job, DISC, "combined_search", [], identifiers=identifiers)
+        return {"releases": [
+            {"id": RELEASE1, "title": "Discogs-linked edition", "score": 3,
+             "sources": ["linked_discogs_release"], "catalog_matches": False, "barcode_matches": False},
+            {"id": RELEASE2, "score": -15, "sources": ["catalog_number"],
+             "barcode_conflict": True, "catalog_matches": True, "barcode_matches": False},
+        ]}
+
+    monkeypatch.setattr(edition_search, "search", search)
+    response = TestClient(app).post(f"/api/rip/jobs/{job_id}/edition-search",
+                                    json={"catalog": "MR 001", "include_in_go_review": True},
+                                    headers={"X-Oscar-Rip-Token": TOKEN})
+    assert response.status_code == 200, response.text
+    assert [row["release_id"] for row in response.json()["go_candidates"]] == [RELEASE1]
+    review = go.advance(job_id)
+    assert review["action"] == "semi_release_review"
+    assert review["workflow"]["edition_identifiers"] == {"catalog": "MR 001"}
+    assert not review["workflow"]["accepted_release_id"]
+    with pytest.raises(ledger.WorkflowError):
+        ledger.accept_semi_release(job_id, RELEASE2, "ACCEPT_INFERRED_RELEASE")
+
+
+def test_go_step_back_preserves_copy_and_rejects_stale_actions(rig):
+    from oscar import go_genre_evidence
+
+    rig[1]["mode"] = "semi_automatic"
+    job_id = _finish(rig)
+    rig[2]["status"] = "checks_passed"
+    go.advance(job_id, lookup=lambda *_: {"releases": [{"id": RELEASE1}, {"id": RELEASE2}]})
+    accepted = ledger.accept_semi_release(job_id, RELEASE1, "ACCEPT_INFERRED_RELEASE",
+                                          matrix_runout="MR 001 A")
+    assert accepted["can_step_back"]
+    with ledger._db() as db:
+        db.execute("""INSERT INTO workflow_genre_evidence
+            (job_id, release_id, base_fingerprint, review_id, provider, status, deadline)
+            VALUES (?, ?, ?, ?, 'local', 'ready', 0)""", (job_id, RELEASE1, "a" * 64, "old-review"))
+
+    _, adapters = _fake_metadata_flow(job_id, RELEASE1)
+    copy_id = go.advance(job_id, **adapters)["copy_id"]
+    with pytest.raises(ledger.WorkflowError):
+        ledger.review_action(job_id, "step_back")
+    assert go.advance(job_id, **adapters)["workflow"]["can_step_back"]
+    prior_copy = next(rig[0].glob("oscar-" + job_id)) / ("metadata-copy-" + copy_id)
+    prior_copy.mkdir()
+    (prior_copy / "previous.flac").write_bytes(b"previous tagged copy")
+
+    response = TestClient(app).post(f"/api/workflow/jobs/{job_id}/review",
+                                    json={"action": "step_back"},
+                                    headers={"X-Oscar-Rip-Token": TOKEN})
+    assert response.status_code == 200, response.text
+    reopened = response.json()
+    assert reopened["phase"] == "RELEASE_REVIEW_PENDING"
+    assert not reopened["accepted_release_id"]
+    assert not reopened["metadata_copy_id"]
+    assert reopened["matrix_runout"] == "MR 001 A"
+    assert copy_id in reopened["events"][-1]["reason"]
+    assert (prior_copy / "previous.flac").read_bytes() == b"previous tagged copy"
+    assert len(list(prior_copy.parent.glob("audio/*.flac"))) == 2
+    assert go_genre_evidence.get(job_id, RELEASE1) is None
+    with pytest.raises(go.GoError):
+        go.archive_preview(job_id)
+    ledger.accept_semi_release(job_id, RELEASE2, "ACCEPT_INFERRED_RELEASE")
+    _, new_adapters = _fake_metadata_flow(job_id, RELEASE2)
+    assert go.advance(job_id, **new_adapters)["copy_id"] != copy_id
+
+
 def test_go_best_guess_handoff_only_uses_snapshotted_release(rig):
     job_id = _finish(rig)
     rig[2]["status"] = "checks_passed"

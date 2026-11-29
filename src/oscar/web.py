@@ -3384,6 +3384,7 @@ document.getElementById('recovery-create').onclick=async()=>{
  }catch(error){out.textContent='Recovery creation blocked: '+error.message}
 };
 let goPoll=null;
+let goAdvanceGeneration=0;
 let goSessionHeaders=null;
 let goDashboardRefresh=null;
 async function startGoForDrive(stableId){
@@ -3941,14 +3942,19 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
  const prefix=output.closest('#review-job-detail')?'review-pressing':'go-pressing';
  goPhysicalDrafts.set(job,draft);
  const toggle=document.createElement('input');
- toggle.type='checkbox';toggle.checked=Boolean(draft.enabled);
+ toggle.type='checkbox';toggle.checked=Boolean(draft.enabled || releaseSelect);
  toggle.id=prefix+'-identifiers';
  const label=metadataElement('label','Use catalog, barcode and optional other identifiers');
  label.htmlFor=toggle.id;
- output.append(toggle,label);
  const fields=document.createElement('fieldset');
- fields.hidden=!toggle.checked;
- toggle.onchange=()=>{draft.enabled=toggle.checked;fields.hidden=!toggle.checked};
+ if(releaseSelect){
+  fields.append(metadataElement('legend','Compare your CD with MusicBrainz and Discogs'));
+  fields.append(metadataElement('p','Enter the catalog number or barcode printed on your CD to search Discogs, or enter a known Discogs release. Add the matrix or SID codes to compare pressing variants.'));
+ }else{
+  output.append(toggle,label);
+  fields.hidden=!toggle.checked;
+  toggle.onchange=()=>{draft.enabled=toggle.checked;fields.hidden=!toggle.checked};
+ }
  for(const [key,labelText,maxLength] of [
   ['catalog','Printed catalog number',100],['barcode','Printed barcode',30],
   ['matrix','Matrix/runout',250],['mastering_sid','Mastering SID',32],
@@ -3970,16 +3976,31 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
   if(!headers)return;
   const body=Object.fromEntries(['catalog','barcode','matrix','mastering_sid','mould_sid','discogs_release']
    .map(key=>[key,draft[key]||'']));
+  body.include_in_go_review=Boolean(releaseSelect);
   const generation=++searchGeneration;
-  search.disabled=true;results.textContent='Comparing MusicBrainz and Discogs…';
+  search.disabled=true;results.textContent='Searching for editions…';
   try{
    const response=await fetch('/api/rip/jobs/'+job+'/edition-search',{method:'POST',
     headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
    const data=await response.json();
    if(generation!==searchGeneration)return;
    if(!response.ok)throw Error(data.detail);
+   if(releaseSelect){
+    for(const candidate of data.go_candidates||[]){
+     if(!Array.from(releaseSelect.options).some(option=>option.value===candidate.release_id)){
+      appendGoCandidate(releaseSelect,candidate);
+     }
+    }
+   }
    results.replaceChildren(metadataElement('p',data.recommended?
     'Suggested edition for review':'No single edition stands out. Review the candidates.'));
+   const discogsStatus={
+    searched:'Discogs searched · '+data.discogs_count+' CD release(s) inspected',
+    needs_identifiers:'Discogs needs a printed catalog number, barcode, or known release ID.',
+    unconfigured:'Discogs is unavailable until it is configured.',
+    unavailable:'Discogs search could not complete.'
+   }[data.discogs_status];
+   if(discogsStatus)results.append(metadataElement('p',discogsStatus));
    for(const note of data.notices)results.append(metadataElement('p',note));
    const regions=new Intl.DisplayNames(['en'],{type:'region'});
    for(const release of data.releases){
@@ -4018,7 +4039,9 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
     const select=releaseSelect;
     if(select&&Array.from(select.options).some(option=>option.value===release.id)){
      addGoAction(row,'Select for Go! release review',()=>{
-      select.value=release.id;select.focus();
+      select.value=release.id;
+      select.dispatchEvent(new Event('change'));
+      select.focus();
      });
     }else{
      continueAdvanced(row,'Preview MusicBrainz tags',
@@ -4070,24 +4093,34 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
   externalSearch('VGMdb','vgmdb.net/album/',()=>[draft.catalog]));
  fields.append(sources);
  output.append(fields);
- return ()=>draft.enabled?draft.matrix||'':'';
+ return ()=>releaseSelect||draft.enabled?draft.matrix||'':'';
+}
+
+function appendGoCandidate(select,candidate){
+ const label=[candidate.title||candidate.release_id,candidate.date,candidate.release_id]
+  .filter(Boolean).join(' · ');
+ select.append(new Option(label,candidate.release_id));
 }
 
 function renderSemiReleaseSelection(output,id,data,afterAccept,afterDefer){
+   const state=data.workflow||{};
+   if(!goPhysicalDrafts.has(id)){
+    goPhysicalDrafts.set(id,{matrix:state.matrix_runout||'',...state.edition_identifiers});
+   }
    const label=document.createElement('label');
-   label.textContent='Review the MusicBrainz candidate (this is NOT physical-edition verification)';
+   label.textContent='MusicBrainz release for tagging';
    const select=document.createElement('select');
-   label.append(select);output.append(label);
+   select.append(new Option('Choose a MusicBrainz release',''));
    for(const candidate of data.candidates||[]){
-    const option=document.createElement('option');
-    option.value=candidate.release_id;
-    option.textContent=(candidate.title||candidate.release_id)+' · '+candidate.release_id;
-    select.append(option);
+    appendGoCandidate(select,candidate);
    }
    select.value=data.release_id||'';
    const matrixValue=renderGoPhysicalFields(output,id,()=>select.value,select);
+   label.append(select);output.append(label);
    const accept=document.createElement('button');accept.type='button';
-   accept.textContent='Accept selected INFERRED release (no tags or publication)';
+   accept.textContent='Accept selected release and continue';
+   select.onchange=()=>{accept.disabled=!select.value};
+   select.onchange();
    accept.onclick=async()=>{
     const release_id=select.value;
     if(!release_id||!window.confirm(
@@ -4130,9 +4163,11 @@ async function goAdvance(){
  if(!/^[a-f0-9]{32}$/.test(id)){output.textContent='Enter a valid Go rip job ID.';return}
  const headers=goSessionHeaders||requestAuthHeaders('Advance verified Go workflow');
  if(!headers)return;
+ const generation=++goAdvanceGeneration;
  try{
   const response=await fetch('/api/go/jobs/'+id+'/advance',{method:'POST',headers});
   const data=await response.json();
+  if(generation!==goAdvanceGeneration)return;
   if(!response.ok)throw new Error(data.detail||'Go step failed');
   const state=data.workflow||{};
   output.replaceChildren();
@@ -4141,6 +4176,26 @@ async function goAdvance(){
    ' · '+data.action;output.append(summary);
   const explanation=document.createElement('p');
   explanation.textContent=data.message||state.next_action||'Review needed';output.append(explanation);
+  if(state.can_step_back){
+   const back=addGoAction(output,'Step back to edition review',async()=>{
+    try{
+     back.disabled=true;
+     ++goAdvanceGeneration;
+     if(goPoll)clearTimeout(goPoll);goPoll=null;
+     await reviewRequest('/api/workflow/jobs/'+id+'/review',headers,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'step_back'})
+     });
+     if(!back.isConnected)return;
+     output.textContent='Edition review reopened. The verified rip and staging files are preserved.';
+     goSessionHeaders=headers;
+     await goAdvance();
+    }catch(error){
+     back.disabled=false;
+     output.append(metadataElement('p','Step back unavailable: '+error.message));
+    }
+   });
+  }
   if(data.release_id){
    const selected=document.createElement('p');
    selected.textContent=(data.action==='semi_release_accepted'?'Operator accepted release ':'MusicBrainz release ')+data.release_id+
@@ -4337,6 +4392,7 @@ async function goAdvance(){
      const response=await fetch('/api/go/jobs/'+id+'/archive/preview',{method:'POST',headers:auth});
      const info=await response.json();
      if(!response.ok)throw new Error(info.detail||'Archive review unavailable');
+     if(!previewButton.isConnected)return;
      const r=info.archive_review||{};
      let p=info.publication_plan||{};
      const section=document.createElement('section');
@@ -4443,7 +4499,7 @@ async function goAdvance(){
    };
   }
   if(data.action==='secure_physical_review' ||
-     (data.action==='missing_release' && state.identification_mode!=='best_guess')){
+     (data.action==='missing_release' && state.identification_mode==='secure')){
    const candidates=data.candidates||[];
    const select=document.createElement('select');
    select.setAttribute('aria-label','MusicBrainz release to compare');
@@ -4455,7 +4511,8 @@ async function goAdvance(){
    if(candidates.length)output.append(select);
    renderGoPhysicalFields(output,id,()=>select.value);
   }
-  if(data.action==='semi_release_review'){
+  if(data.action==='semi_release_review' ||
+     (data.action==='missing_release' && state.identification_mode==='semi_automatic')){
    renderSemiReleaseSelection(output,id,data,goAdvance,goAdvance);
   }
   if(data.action==='genre_review'||(data.action==='genre_search_running'&&state.identification_mode==='semi_automatic')){
@@ -4471,6 +4528,7 @@ async function goAdvance(){
    if(goPoll)clearTimeout(goPoll);goPoll=null;goSessionHeaders=null;
   }
  }catch(error){
+  if(generation!==goAdvanceGeneration)return;
   if(goPoll)clearTimeout(goPoll);goPoll=null;goSessionHeaders=null;
   output.textContent='Go controller stopped safely: '+error.message;
  }

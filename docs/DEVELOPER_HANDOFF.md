@@ -1,6 +1,6 @@
 # OSCAR — Developer handoff
 
-Updated 2026-11-28 after the [deployment and Tower evidence](PROJECT_STATUS.md#genre-evidence-follow-up). The [dashboard](PROGRESS.md) shows progress by area. The [work document](PROJECT_STATUS.md) holds deployment records, exact Tower fixtures, decisions and milestone history.
+Updated 2026-11-29. The [dashboard](PROGRESS.md) shows progress by area. The [work document](PROJECT_STATUS.md) holds deployment records, exact Tower fixtures, decisions and milestone history.
 
 ## Starting a session
 
@@ -22,6 +22,8 @@ Collection can propose an explicitly approved `GENRE=Classical` write from a ver
 **Genre Evidence:** With MusicBrainz enabled, OSCAR refreshes the official genre vocabulary into a local file beside its settings. The built-in names remain available during startup or offline. Tower verified the [local vocabulary and normalization](PROJECT_STATUS.md#genre-evidence-follow-up). The expanded preview against a live release still needs a UI check. The [Tower web genre pilot](GENRE_EVIDENCE_CONFIDENCE_DESIGN.md#web-search-and-local-model-tower-pilot) used standalone SearXNG and Ollama scripts. The opt-in [web evidence preview](GENRE_EVIDENCE_V1.md#optional-web-evidence-preview) now exposes `local` (SearXNG/Ollama) and `hosted` (Mistral) through Collection and the API. The previous `mistral` selector remains an alias. [Go! now supports job-scoped web evidence, per-mode selection and publication provenance](AUTOMATION_ROADMAP.md#web-genre-proposals-in-go). Integrated Tower acceptance remains open. Tower confirmed the [read-only preview](GENRE_EVIDENCE_V1.md#tower-results--2026-11-27) for a MusicBrainz genre, a release without genres, and a matching Discogs CD. Conflicting-provider coverage remains open.
 
 **RipReview:** Go! groups persistent rip jobs and directs the operator to the next step. Exercise a passing ordinary CD, a failed or interrupted extraction, an unresolved edition and an eligible second-drive diagnostic on Tower. Confirm the wrong Disc ID is rejected and that Track Recovery opens with the correct job pair. See the [automation roadmap](AUTOMATION_ROADMAP.md#ripreview).
+
+**Go! edition review:** On Tower, verify the new visible Discogs search and **Step back to edition review** on a Semi Automatic job before publication. Check candidate selection, restored printed identifiers and a fresh copy after returning from archive preview. See the [test checklist](PROJECT_STATUS.md#guided-go-edition-review).
 
 **Automatic start on insertion:** Per-drive and off by default. Test on Tower with one opted-in drive and one manual-only drive. Check insertion, a retained disc across restart, a second insertion, a data-only disc and concurrent-slot limits. See the [automation roadmap](AUTOMATION_ROADMAP.md#automatic-start-on-insertion).
 

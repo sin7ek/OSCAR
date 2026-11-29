@@ -18,7 +18,11 @@ Unattended re-reads and automatic recovery remain future increments. RipReview n
 
 ### Advanced review handoffs
 
-Review provides prefilled handoffs from a verified rip to metadata preview, tagged-copy inspection and read-only archive preview. Semi Secure and Secure expose optional physical identifiers for MusicBrainz/Discogs comparison. Guided Disc ID attachment uses operator confirmation on MusicBrainz. Go! records independent CTDB evidence for eligible full-disc rips and includes it in the archive provenance.
+Review provides prefilled handoffs from a verified rip to metadata preview, tagged-copy inspection and read-only archive preview. Guided Disc ID attachment uses operator confirmation on MusicBrainz. Go! records independent CTDB evidence for eligible full-disc rips and includes it in the archive provenance.
+
+In Semi Automatic Go!, edition review opens with **Compare your CD with MusicBrainz and Discogs**, even when the Disc ID lookup returns no release. Enter a printed catalog number, barcode or known Discogs release to search Discogs. Matrix and SID codes help compare variants. The results show whether Discogs ran and how many CDs it returned. Supported MusicBrainz candidates from the search can be selected for tagging after explicit approval. Saved search inputs are restored when you reopen the job. Secure offers the existing optional identifier comparison.
+
+**Step back to edition review** is available after accepting a Semi Automatic release, including after Go! finishes the tagged copy. It clears the active edition approval and genre decision and releases Go!'s reference to the tagged copy. The rip, verification and existing staging files remain on disk. The next approval produces a fresh copy for review. Go! blocks this action while tagging is active or once archive publication has been reserved.
 
 ### Web genre proposals in Go!
 

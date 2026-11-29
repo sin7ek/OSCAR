@@ -18,6 +18,7 @@ from oscar.pressing_evidence import observed_matrix
 from oscar.settings import discover_settings
 
 _JOB_ID = re.compile(r"[a-f0-9]{32}\Z")
+_EDITION_STEP_BACK_PHASES = {"RELEASE_ACCEPTED", "METADATA_READY", "METADATA_REVIEW_REQUIRED"}
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS workflow_jobs (
   job_id TEXT PRIMARY KEY,
@@ -149,6 +150,13 @@ def _observed_phase(job_id, state):
     return "VERIFICATION_PENDING"
 
 
+def _can_step_back(item):
+    return (item["identification_mode"] == "semi_automatic"
+            and item["phase"] in _EDITION_STEP_BACK_PHASES
+            and bool(item["accepted_release_id"])
+            and not item["archived_at"] and not item["archive_publish_id"])
+
+
 def _view(db, job_id):
     row = db.execute("SELECT * FROM workflow_jobs WHERE job_id=?", (job_id,)).fetchone()
     if not row:
@@ -162,6 +170,7 @@ def _view(db, job_id):
         and os.environ.get("OSCAR_ENABLE_BEST_GUESS_AUTO_PUBLISH") == "1"
         and os.environ.get("OSCAR_ENABLE_ARCHIVE_PUBLISH") == "1")
     result["release_physically_verified"] = False
+    result["can_step_back"] = _can_step_back(result)
     result["candidate_options"] = json.loads(result.get("candidate_options") or "[]")
     result["release_match_status"] = (
         "INFERRED_OPERATOR_ACCEPTED" if result.get("accepted_release_id")
@@ -384,6 +393,42 @@ def remember_semi_candidates(job_id, candidates, evidence):
             (job_id, "RELEASE_REVIEW_PENDING", "RELEASE_REVIEW_PENDING",
              "semi_automatic_candidates_proposed", stamp))
         return _view(db, job_id)
+
+
+def add_semi_search_candidates(job_id, releases):
+    """Offer additional MusicBrainz candidates from a server-run identifier search."""
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        item = _view(db, job_id)
+        if (item["identification_mode"] != "semi_automatic"
+                or item["phase"] != "RELEASE_REVIEW_PENDING" or item["archived_at"]):
+            raise WorkflowError("Open Semi Automatic edition review to update its candidates")
+        options = item["candidate_options"]
+        previous_count = len(options)
+        seen = {option["release_id"] for option in options}
+        for release in releases:
+            if len(options) == 250:
+                break
+            if release["id"] in seen or release.get("barcode_conflict"):
+                continue
+            if not (
+                release["catalog_matches"] or release["barcode_matches"]
+                or {"disc_lookup", "matrix_runout", "linked_discogs_release"}.intersection(release["sources"])
+            ):
+                continue
+            seen.add(release["id"])
+            options.append({"release_id": release["id"], "title": str(release.get("title") or "")[:300],
+                            "date": str(release.get("date") or "")[:30], "score": release["score"]})
+        if len(options) > previous_count:
+            stamp = _now()
+            db.execute("""UPDATE workflow_jobs SET candidate_options=?, proposed_release_id=?,
+                release_evidence=?, updated_at=? WHERE job_id=?""",
+                (json.dumps(options), item["proposed_release_id"] or options[0]["release_id"],
+                 item["release_evidence"] or "inferred_identifier_search", stamp, job_id))
+            db.execute("""INSERT INTO workflow_events
+                (job_id,phase_before,phase_after,reason,happened_at) VALUES (?,?,?,?,?)""",
+                (job_id, item["phase"], item["phase"], "semi_automatic_edition_candidates_added", stamp))
+        return options
 
 
 def accept_semi_release(job_id, release_id, confirmation, *, matrix_runout=None):
@@ -629,6 +674,25 @@ def complete_archive_publish(job_id, publish_id, *, published, catalog_status=""
 
 def review_action(job_id, action):
     """Operator decisions during release review."""
+    if action == "step_back":
+        if not _JOB_ID.fullmatch(job_id):
+            raise WorkflowError("Invalid rip job ID")
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = _view(db, job_id)
+            if not _can_step_back(item):
+                raise WorkflowError("Step back requires an accepted Semi Automatic release with no active tagging or archive publication")
+            db.execute("""
+                UPDATE workflow_jobs SET accepted_release_id='', release_approved_at='',
+                    metadata_copy_id='', metadata_fingerprint='', metadata_release_id=''
+                WHERE job_id=?
+                """, (job_id,))
+            db.execute("DELETE FROM workflow_genre_evidence WHERE job_id=?", (job_id,))
+            reason = "operator_stepped_back_from_" + item["accepted_release_id"]
+            if item["metadata_copy_id"]:
+                reason += "_preserved_copy_" + item["metadata_copy_id"]
+            _transition(db, job_id, item["phase"], "RELEASE_REVIEW_PENDING", reason)
+            return _view(db, job_id)
     if action == "reopen_edition":
         if not _JOB_ID.fullmatch(job_id):
             raise WorkflowError("Invalid rip job ID")
@@ -644,6 +708,7 @@ def review_action(job_id, action):
                 """, (job_id, release))
             if changed.rowcount != 1:
                 raise WorkflowError("Edition review can only be reopened before tagged-copy creation")
+            db.execute("DELETE FROM workflow_genre_evidence WHERE job_id=?", (job_id,))
             _transition(db, job_id, "RELEASE_ACCEPTED", "RELEASE_REVIEW_PENDING",
                         "operator_reopened_edition_" + release)
             return _view(db, job_id)
