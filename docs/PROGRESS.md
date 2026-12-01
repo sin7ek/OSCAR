@@ -40,7 +40,7 @@ xychart-beta
 - The archive additions scan can propose embedded Classical tags for a verified classical publishing profile when provider genres are absent. Bulk scans reuse release responses within the run. Tower timing and coordinated GENRE Apply remain open.
 
 - RipReview groups saved jobs and offers the next action, including a confirmed diagnostic and a prefilled Track Recovery handoff. Tower acceptance is open. [Automation roadmap](AUTOMATION_ROADMAP.md#ripreview)
-- RipReview can prepare a separately verified CTDB Repair copy using a parity-backed reference. The Roxy Music repair result is pending on Tower. [Roxy Music and CTDB Repair](PROJECT_STATUS.md#ctdb-repair--roxy-music)
+- RipReview repaired Roxy Music on Tower (CTDB 218/276). Go! handoff and publication acceptance remain pending. [Roxy Music and CTDB Repair](PROJECT_STATUS.md#ctdb-repair--roxy-music)
 
 - Per-drive opt-in for automatic start on disc insertion uses the existing Go! and RipReview workflow. Tower still needs insertion, deduplication and slot-limit tests. [Automation roadmap](AUTOMATION_ROADMAP.md#automatic-start-on-insertion)
 

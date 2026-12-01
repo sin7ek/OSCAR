@@ -316,6 +316,11 @@ def report(job_id):
         return {"job_id": job_id, "status": "running"}
     if destination.is_file():
         result = json.loads(destination.read_text(encoding="utf-8"))
+        from oscar import ctdb_repair_review
+        if result.get("verification_method") == ctdb_repair_review.METHOD:
+            repair = ctdb_repair_review.evidence(directory, _load_job(directory, job_id))
+            result["ctdb"] = {**repair["verification"], "method": "ctdb-cli verify after repair"}
+            return result
         from oscar import ctdb_verification
         try:
             ctdb = ctdb_verification.saved_evidence(job_id, directory)

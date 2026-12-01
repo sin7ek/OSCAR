@@ -33,7 +33,7 @@ Collection can propose an explicitly approved `GENRE=Classical` write from a ver
 
 **Track Recovery evidence:** New Track Recovery jobs show the selected and excluded extraction attempts in Proposed SOURCES.txt and the archive. Older recovery jobs retain their saved history. Tower should exercise a fresh recovery and compare the preview with the published report.
 
-**CTDB Repair:** RipReview can offer CTDB parity repair against a specific saved reference. Verify the repaired split FLAC/CUE output on Tower with *Roxy Music*, or use the second rip as the base for a five-track diagnostic if no parity reference is repairable. See [Roxy Music and CTDB Repair](PROJECT_STATUS.md#ctdb-repair--roxy-music).
+**CTDB Repair:** Tower confirmed repair of the *Roxy Music* rip with an exact CTDB match (218/276). Next verify **Review repaired copy in Go!**, manual edition review and the published CTDB report. See [Roxy Music and CTDB Repair](PROJECT_STATUS.md#ctdb-repair--roxy-music).
 
 **External FLAC verification:** Collection provides a read-only folder browser and background CTDB check for existing split-track FLACs under an optional music mount. The CLI remains available. Collection shows saved external rips below the published archive records. A fresh check compares FLAC hashes against the report saved for that folder. External metadata review remains open. Tower accepted the single-disc path on Ruffneck Collection Part IV (16/16 FLACs and CTDB 5/7). Tower also accepted the web verification on Ruffneck Collection Part VII (19/19 FLACs and CTDB 6/6). The updated folder picker and multidisc still need Tower acceptance. Original CUE support and additional layouts remain open. See [External verification](EXTERNAL_VERIFICATION.md).
 

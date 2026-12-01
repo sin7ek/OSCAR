@@ -500,6 +500,33 @@ def repair_staged_disc_with_ctdb(job_id: str, body: CtdbRepairRequest, request: 
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/rip/jobs/{job_id}/ctdb-repairs")
+def saved_ctdb_repairs(job_id: str, request: Request,
+                       x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import ctdb_repair_review
+    from oscar.ripping import RipError
+
+    _rip_auth(x_oscar_rip_token, request)
+    try:
+        return ctdb_repair_review.saved(job_id)
+    except (RipError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/rip/jobs/{job_id}/ctdb-repairs/{repair_id}/review")
+def review_ctdb_repair(job_id: str, repair_id: str, request: Request,
+                       x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import ctdb_repair_review
+    from oscar.ripping import RipError
+    from oscar.workflow_ledger import WorkflowError
+
+    _rip_auth(x_oscar_rip_token, request)
+    try:
+        return ctdb_repair_review.begin(job_id, repair_id)
+    except (RipError, WorkflowError, OSError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 class DiscogsPressingSearch(BaseModel):
     catalog: str = Field(default="", max_length=100)
     barcode: str = Field(default="", max_length=30)

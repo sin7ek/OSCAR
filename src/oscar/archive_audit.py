@@ -51,7 +51,7 @@ def _provenance(folder: Path, manifest: dict) -> str:
         try:
             content = source.read_text(encoding="utf-8")
             matches = re.findall(
-                r"(?im)^\s*SOURCE_TYPE\s*:\s*(PHYSICAL_CD_RIP|DIGITAL_ACQUISITION|HYBRID_REPAIRED_CD_RIP)\s*$",
+                r"(?im)^\s*SOURCE_TYPE\s*:\s*(PHYSICAL_CD_RIP|DIGITAL_ACQUISITION|HYBRID_REPAIRED_CD_RIP|CTDB_REPAIRED_CD_RIP)\s*$",
                 content,
             )
             if len(set(matches)) == 1:
@@ -183,7 +183,7 @@ def audit_release(folder: Path, *, timeout: int = 180) -> dict:
                 _issue(errors, "BAD_EVIDENCE_HASH", str(name))
             elif _sha256(path) != sha or path.stat().st_size != entry.get("size"):
                 _issue(errors, "EVIDENCE_MISMATCH", str(name))
-    elif provenance in {"PHYSICAL_CD_RIP", "HYBRID_REPAIRED_CD_RIP"}:
+    elif provenance in {"PHYSICAL_CD_RIP", "HYBRID_REPAIRED_CD_RIP", "CTDB_REPAIRED_CD_RIP"}:
         _issue(warnings, "EVIDENCE_NOT_EMBEDDED", "Original extraction evidence is not embedded in this archive")
 
     from oscar import cd_extra
@@ -229,7 +229,7 @@ def audit_archive(root: Path) -> dict:
         "active_flacs": sum(r["active_flacs"] for r in releases),
         "source_types": {source: sum(r["source_type"] == source for r in releases)
                          for source in ("PHYSICAL_CD_RIP", "DIGITAL_ACQUISITION",
-                                        "HYBRID_REPAIRED_CD_RIP", "UNKNOWN")},
+                                        "HYBRID_REPAIRED_CD_RIP", "CTDB_REPAIRED_CD_RIP", "UNKNOWN")},
         "status": ("FAIL" if any(r["status"] == "FAIL" for r in releases)
                    else "PASS_WITH_WARNINGS" if evidence_audio or any(r["warnings"] for r in releases) else "PASS"),
         "releases": releases,

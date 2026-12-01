@@ -8,7 +8,8 @@ See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer ha
 
 - **Tower observation:** *Roxy Music*, job `4d800edef9a24f16b50aff9085b82c5f`, passed the local FLAC and hash checks. Four tracks had AccurateRip confirmation. CTDB returned `no_audio_match` at 0/276. This report came from the verifier before it recorded repairable parity entries.
 - **Implementation:** After a fresh CTDB check, RipReview lists repairable CTDB references for audio-only CDs with layouts matching their saved TOC. On approval, OSCAR uses the chosen reference, re-encodes separate split FLACs, protects AccurateRip-confirmed tracks, and independently reruns CTDB against the exact target. Successful output includes the CUE and a hash and provenance report in a new staging subfolder. It requires separate review before any archive use.
-- **Tower acceptance pending:** Verify the reference list, attempt repair if offered, and confirm the resulting output and source hashes. Alternatively, base Track Recovery on the second Optiarc job `0725bffd859d4208814526f2cbc7fed9`, which confirms tracks 1, 2, 4, 5 and 6. Run a selected-track diagnostic for tracks 3, 7, 8, 9 and 10 using the same physical disc in another drive. Track Recovery requires confirmation of the replacement tracks and independent whole-disc AccurateRip checks.
+- **Tower repair passed (2026-12-01):** RipReview reported an exact CTDB match of 218/276 for reference `3e8aae6d` and changed tracks 2, 3, 7, 8, 9 and 10. The repair ID is `bf3dea60262f45ce848857c7126e48ea`.
+- **Go! handoff:** Reopen the original job, choose **Saved CTDB repairs → Review repaired copy in Go!**, and review the physical release and archive preview. The copy has a dedicated Semi Automatic job. `SOURCES.txt` identifies the original job, the selected CTDB CRC, the repaired tracks and the archived evidence. Tower acceptance of the handoff and publication is pending.
 
 ### Guided Go! edition review
 
