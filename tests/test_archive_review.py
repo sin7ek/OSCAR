@@ -996,6 +996,46 @@ def test_archive_carries_saved_ctdb_evidence(publishable):
     assert (destination / "ExtractionEvidence" / path.name).read_bytes() == path.read_bytes()
 
 
+def test_archive_publishes_ctdb_repair_provenance(publishable, monkeypatch):
+    from oscar import ctdb_repair_review
+
+    job, tagged, archive, hashes = publishable
+    cue = job / "audio" / "disc.cue"
+    (job / "audio" / "original.cue").rename(cue)
+    repair = {
+        "status": "repaired_ctdb_verified", "job_id": "f" * 32, "repair_id": JOB,
+        "target": {"crc": "3e8aae6d"}, "changed_tracks": [2],
+        "source_ctdb_report_sha256": "a" * 64, "source_cue_sha256": "b" * 64,
+        "verification": {"status": "matched", "confidence": 218, "total": 276, "toc": "fixture"},
+        "output_sha256": {Path(path).name: checksum for path, checksum in hashes.items()},
+    }
+    repair["output_sha256"]["disc.cue"] = verification._digest(cue)
+    path = job / ctdb_repair_review.REPORT
+    path.write_text(json.dumps(repair))
+    (job / "state.json").write_text(json.dumps({
+        "id": JOB, "status": "needs_verification", "returncode": 0, "files_sha256": hashes,
+        "ctdb_repair_source_job_id": repair["job_id"], "ctdb_repair_report_sha256": verification._digest(path),
+    }))
+    manifest_path = tagged / "metadata-manifest.json"
+    tagged_manifest = json.loads(manifest_path.read_text())
+    for rel, entry in tagged_manifest["files"].items():
+        entry["source_sha256"] = hashes[rel]
+    manifest_path.write_text(json.dumps(tagged_manifest))
+    monkeypatch.setattr(verification, "report", lambda _: {
+        "status": "checks_passed", "job_id": JOB, "verification_method": ctdb_repair_review.METHOD,
+        "ctdb": {**repair["verification"], "method": "ctdb-cli verify after repair"},
+    })
+    plan = archive_publish.prepare(JOB, COPY, "original_tags", profile="standard")
+    proposed = archive_publish.render_sources(plan, "EDITION_NOT_VERIFIED")
+    assert "SOURCE_TYPE: CTDB_REPAIRED_CD_RIP" in proposed
+    assert "Tracks changed by repair: 2" in proposed
+    assert "CTDB repair reference CRC: 3e8aae6d" in proposed
+    result = archive_publish._do_publish(plan, "b" * 32, allow_metadata_observations=True)
+    destination = archive / result["relative_directory"]
+    assert (destination / "SOURCES.txt").read_text() == proposed
+    assert (destination / "ExtractionEvidence" / path.name).read_bytes() == path.read_bytes()
+
+
 def test_archive_carries_edition_search_for_selected_release(publishable):
     job, original, archive, _ = publishable
     disc_id = "a" * 28

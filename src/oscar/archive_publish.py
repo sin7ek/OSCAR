@@ -23,7 +23,7 @@ import uuid
 
 from mutagen.flac import FLAC, Picture
 
-from oscar import archive_review, cd_extra, cover_art, ctdb_verification, edition_provenance, verification
+from oscar import archive_review, cd_extra, cover_art, ctdb_repair_review, ctdb_verification, edition_provenance, verification
 from oscar.archive_audit import _PLAYABLE_AUDIO_SUFFIXES
 from oscar.archive_naming import safe_component
 from oscar.metadata_staging import _COPY_ID, _streaminfo_md5_hex
@@ -205,6 +205,16 @@ def prepare(job_id, copy_id, kind="original_tags", profile="auto",
                                for t in verification_report.get("tracks", [])},
         "recovery": recovery,
     }
+    if verification_report.get("verification_method") == ctdb_repair_review.METHOD:
+        state = verification._load_job(root, job_id)
+        repair = ctdb_repair_review.evidence(root, state)
+        if (not any(item["source"] == ctdb_repair_review.REPORT
+                    and item["sha256"] == state["ctdb_repair_report_sha256"] for item in evidence)
+                or any(state["files_sha256"].get(track["source"]) != track.get("rip_sha256")
+                       for track in records)):
+            raise PublishError("Tagged audio or archived evidence differs from the verified CTDB repair")
+        provenance["ctdb_repair"] = repair
+        provenance["ctdb"] = verification_report["ctdb"]
     original = (saved_preview if kind == "original_tags" else
                 archive_review.original_preview(root, copy_id, kind, saved_preview))
     if genre_source_url := original.get("album", {}).get("genre_source_url"):
@@ -224,7 +234,7 @@ def prepare(job_id, copy_id, kind="original_tags", profile="auto",
         root, job_id, review["album"].get("musicbrainz_disc_id"), review["release_id"])
     if edition_search:
         provenance["edition_search"] = edition_search
-    if ctdb:
+    if ctdb and not provenance.get("ctdb_repair"):
         result, report_hash = ctdb
         if not any(item["source"] == ctdb_verification.REPORT and item["sha256"] == report_hash
                    for item in evidence):
@@ -443,6 +453,8 @@ def _recovery_provenance(job, album, records, report):
 
 
 def _source_type(plan):
+    if plan["provenance"].get("ctdb_repair"):
+        return "CTDB_REPAIRED_CD_RIP"
     return "HYBRID_REPAIRED_CD_RIP" if plan["provenance"]["recovery"] else "PHYSICAL_CD_RIP"
 
 
@@ -487,6 +499,7 @@ def render_sources(plan, release_match_status, *, published_files=None):
         "independent_trackverify_R_v1_v2": "Independent trackverify -R (AccurateRip v1 and v2, offset 0)",
         "cyanrip": "AccurateRip results reported by cyanrip during extraction",
         "cyanrip_cd_extra_accuraterip_lookup": "Independent AccurateRip full-CD-Extra TOC lookup; CRCs calculated by cyanrip during extraction",
+        ctdb_repair_review.METHOD: "CTDB parity repair and exact reference verification",
     }.get(provenance["verification_method"], "Verification method not recorded")
     lines = [
         "OSCAR archive sources",
@@ -562,6 +575,13 @@ def render_sources(plan, release_match_status, *, published_files=None):
             lines.append("CTDB physical TOC (LSN): " + ctdb["disc_toc"])
     else:
         lines.append("CTDB: not checked by OSCAR")
+    if repair := provenance.get("ctdb_repair"):
+        lines.extend([
+            f"Original rip job: {repair['job_id']}",
+            f"CTDB repair reference CRC: {repair['target']['crc']}",
+            "Tracks changed by repair: " + ", ".join(map(str, repair["changed_tracks"])),
+            "Evidence: ExtractionEvidence/" + ctdb_repair_review.REPORT,
+        ])
     if provenance["accuraterip_coverage"]:
         lines.append(f"AccurateRip coverage: {provenance['accuraterip_coverage']}")
     lines.extend(["Archive checks: FLAC decode, file SHA-256, STREAMINFO audio MD5 and CUE references.",
@@ -625,7 +645,7 @@ def _source_evidence(job_id, *, include_ctdb=False):
             if path.is_symlink() or not path.is_file():
                 raise PublishError("Unsafe original extraction log")
             paths.append(path)
-    names = ["verification-report.json", "recovery-sources.json"]
+    names = ["verification-report.json", "recovery-sources.json", ctdb_repair_review.REPORT]
     if include_ctdb:
         names.append(ctdb_verification.REPORT)
     for name in names:

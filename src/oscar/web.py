@@ -1703,6 +1703,23 @@ document.getElementById('discogs-pressing-search').onclick=async(event)=>{
  finally{button.disabled=false}
 };
 
+function addCtdbRepairReview(job, repair, target, headers){
+ const result=metadataElement('p','');
+ result.setAttribute('role','status');
+ const button=addGoAction(target,'Review repaired copy in Go!',async()=>{
+  button.disabled=true;
+  result.textContent='Checking and staging the verified repair…';
+  try{
+   const state=await reviewRequest('/api/rip/jobs/'+job+'/ctdb-repairs/'+repair.repair_id+'/review',
+    headers,{method:'POST'});
+   continueJobInGo(state.job_id);
+   result.textContent='Go! job '+state.job_id;
+  }catch(error){result.textContent='Could not open repaired copy: '+error.message}
+  finally{button.disabled=false}
+ });
+ target.append(result);
+}
+
 function renderCtdbRepair(job,report,target){
  if(report.status!=='no_audio_match')return;
  if(report.cue_layout?.startsWith('cd_extra_')){
@@ -1741,6 +1758,7 @@ function renderCtdbRepair(job,report,target){
    });
    result.textContent='CTDB verified '+data.verification.confidence+'/'+data.verification.total+
     ' · Changed tracks '+data.changed_tracks.join(', ')+' · Staging copy '+data.output_directory;
+   addCtdbRepairReview(job,data,target,headers);
   }catch(error){result.textContent='CTDB repair unavailable: '+error.message}
   finally{button.disabled=false;select.disabled=false}
  });
@@ -3869,7 +3887,20 @@ async function openTrackedReview(id, previousMessage='', expectedMedium=null){
    actions.append(metadataElement('p',route.reason+
     (route.tracks?.length?' · Tracks '+route.tracks.join(', '):'')));
    if(route.ctdb==='no_audio_match'){
-    const report=await reviewRequest('/api/rip/jobs/'+id+'/verification',headers);
+    const [report,repairs]=await Promise.all([
+     reviewRequest('/api/rip/jobs/'+id+'/verification',headers),
+     reviewRequest('/api/rip/jobs/'+id+'/ctdb-repairs',headers)
+    ]);
+    if(repairs.length){
+     const saved=metadataElement('section','');
+     saved.append(metadataElement('h3','Saved CTDB repairs'));
+     for(const repair of repairs){
+      saved.append(metadataElement('p', repair.target.crc+' · CTDB '+repair.verification.confidence+
+       '/'+repair.verification.total+' · Changed tracks '+repair.changed_tracks.join(', ')));
+      addCtdbRepairReview(id,repair,saved,headers);
+     }
+     actions.append(saved);
+    }
     const ctdbResult=metadataElement('div','');
     const verifyButton=addGoAction(actions,'Check CTDB repair references',()=>verifyStagedCtdb(id,verifyButton,ctdbResult));
     actions.append(ctdbResult);

@@ -251,13 +251,16 @@ def register(job_id):
         if not old:
             settings = discover_settings()
             stamp = _now()
+            repaired = bool(state.get("ctdb_repair_source_job_id"))
             db.execute("""INSERT INTO workflow_jobs
                 (job_id,disc_id,identification_mode,secure_review_level,phase,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?)""", (job_id,str(state.get("disc_id") or "")[:28],
-                settings.identification_mode, settings.secure_review_level, observed,stamp,stamp))
+                "semi_automatic" if repaired else settings.identification_mode,
+                settings.secure_review_level, observed,stamp,stamp))
             db.execute("""INSERT INTO workflow_events
                 (job_id,phase_before,phase_after,reason,happened_at) VALUES (?,?,?,?,?)""",
-                (job_id,"UNREGISTERED",observed,"manual_staging_registration",stamp))
+                (job_id,"UNREGISTERED",observed,
+                 "ctdb_repaired_audio_manual_release_review" if repaired else "manual_staging_registration",stamp))
         return _view(db,job_id)
 
 
