@@ -2,7 +2,22 @@ import json
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 
-from oscar.discogs_readonly import search_pressings
+import pytest
+
+from oscar.discogs_readonly import compare_pressing_identifier, search_pressings
+
+
+@pytest.mark.parametrize(("observed", "documented", "status"), [
+    ("EGCD6 175341 02 %", ["EGCD6 175341 02 %"], "exact"),
+    ("EGCD6 175341 02 %", ["egcd6 175341 02%"], "normalized"),
+    ("EGCD6 175341 02 %", ["EGCD6 175341 03 %"], "differs"),
+    ("EGCD6 175341 02 %", [], "not_documented"),
+    ("S 840158 01 EMI SWINDON 1-1-24-NL", ["S 840158 01"], "partial"),
+    ("S 840158 01", ["S 840158 010"], "differs"),
+])
+def test_pressing_matrix_details_keep_raw_values(observed, documented, status):
+    result = compare_pressing_identifier("Matrix / Runout", observed, documented)
+    assert result == {"status": status, "observed": observed, "documented": documented}
 
 
 def test_discogs_compares_pressing_identifiers_by_variant(monkeypatch):

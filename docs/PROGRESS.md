@@ -4,6 +4,8 @@ Updated 2026-11-29. See the [work document](PROJECT_STATUS.md) for evidence and 
 
 ## Progress by area
 
+Go! now explains edition search rankings and shows entered and documented matrix/SID values by Discogs variant. The Roxy Music and Boombastic simulations passed locally. [Tower acceptance checklist](PROJECT_STATUS.md#go-pressing-comparison-and-ranking)
+
 OSCAR can use the cached MusicBrainz genre vocabulary in Collection, Genre Evidence and metadata previews. Tower verified 2,227 cached genre names and normalization to `Alternative Pop` and `Thrash Metal`. The live metadata preview for a release with a provider-supplied subgenre remains to be checked. The [Tower web genre pilot](GENRE_EVIDENCE_CONFIDENCE_DESIGN.md#web-search-and-local-model-tower-pilot) tested the services. The opt-in [web preview](GENRE_EVIDENCE_V1.md#optional-web-evidence-preview) is implemented with consistent `local` and `hosted` selectors across Go!, Collection and the API. [Go! web tagging and publication provenance](AUTOMATION_ROADMAP.md#web-genre-proposals-in-go) are implemented. Integrated Tower acceptance remains open.
 
 Percentages are editorial maturity estimates. The evidence column distinguishes shipped code from testing on Tower.

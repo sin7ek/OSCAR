@@ -81,6 +81,27 @@ def _identifier_key(kind, value):
     return compact if kind == "Matrix / Runout" else compact.removeprefix("IFPI")
 
 
+def compare_pressing_identifier(kind, observed, values):
+    """Keep punctuation and distinguish full equality from a shared matrix fragment."""
+    values = list(dict.fromkeys(value for value in values if _identifier_key(kind, value)))
+    key = _identifier_key(kind, observed)
+    if observed in values:
+        status = "exact"
+    elif any(key == _identifier_key(kind, value) for value in values):
+        status = "normalized"
+    elif kind == "Matrix / Runout" and any(_matrix_fragment(observed, value) for value in values):
+        status = "partial"
+    else:
+        status = "differs" if values else "not_documented"
+    return {"status": status, "observed": observed, "documented": values[:5]}
+
+
+def _matrix_fragment(left, right):
+    short, long = sorted((" ".join(value.upper().split()) for value in (left, right)), key=len)
+    return (len(short) < len(long) and " " in short and bool(re.search(r"[0-9]{4,}", short))
+            and bool(re.search(r"(?<!\S)" + re.escape(short) + r"(?!\S)", long)))
+
+
 def pressing_release_id(value):
     """Accept a release ID or public Discogs release link."""
     value = value.strip()
@@ -153,19 +174,20 @@ def search_pressings(*, catalog, barcode, matrix, mastering_sid, mould_sid,
             description = identifier.get("description") or ""
             variant = re.search(r"\bvariant\s*(\d+)\b", description, flags=re.IGNORECASE)
             name = f"Variant {variant[1]}" if variant else "Unnumbered identifiers"
-            variants.setdefault(name, {}).setdefault(kind, []).append(
-                str(identifier.get("value") or "")[:250])
+            value = str(identifier.get("value") or "")[:250].strip()
+            if value:
+                variants.setdefault(name, {}).setdefault(kind, []).append(value)
+        if not variants:
+            variants["Unnumbered identifiers"] = {}
         rows = []
         for name, identifiers in variants.items():
-            comparison = {}
-            for kind, value in observed.items():
-                values = identifiers.get(kind, [])
-                if value:
-                    comparison[kind] = ("matches" if _identifier_key(kind, value) in
-                                        {_identifier_key(kind, x) for x in values}
-                                        else "differs" if values else "not_documented")
-            if comparison:
-                rows.append({"variant": name, "comparison": comparison})
+            details = {kind: compare_pressing_identifier(kind, value, identifiers.get(kind, []))
+                       for kind, value in observed.items() if value}
+            if details:
+                comparison = {kind: "matches" if detail["status"] in {"exact", "normalized"}
+                              else "differs" if detail["status"] == "partial" else detail["status"]
+                              for kind, detail in details.items()}
+                rows.append({"variant": name, "comparison": comparison, "identifier_details": details})
         candidates.append({"id": release_id, "title": release.get("title"),
                            "country": release.get("country"), "year": release.get("year"),
                            "genres": release.get("genres") or [],

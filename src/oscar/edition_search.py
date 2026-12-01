@@ -62,6 +62,58 @@ def _discogs_candidates(catalog, barcode, matrix, mastering_sid, mould_sid, disc
     )
 
 
+def _musicbrainz_identifier(observed, documented, normalize):
+    documented = [value for value in dict.fromkeys(documented) if normalize(value)]
+    if not observed:
+        status = "not_entered"
+    elif observed in documented:
+        status = "exact"
+    elif any(normalize(observed) == normalize(value) for value in documented):
+        status = "normalized"
+    else:
+        status = "differs" if documented else "not_documented"
+    return {"status": status, "observed": observed, "documented": documented[:5]}
+
+
+_MIN_SUGGESTION_SCORE = 5
+
+
+def _explain_ranking(ranked):
+    if not ranked:
+        return None, "No MusicBrainz CD candidates matched the search."
+    top = ranked[0]
+    top_score = top["score"]
+    tied = sum(row["score"] == top_score for row in ranked)
+    if top.get("barcode_conflict"):
+        suggested = None
+        summary = "The highest-ranked candidate has a barcode conflict. Review the candidates manually."
+    elif top_score < _MIN_SUGGESTION_SCORE:
+        suggested = None
+        summary = f"No suggestion. The highest score is {top_score} and {_MIN_SUGGESTION_SCORE} points are needed."
+    elif tied > 1:
+        suggested = None
+        summary = f"No suggestion. {tied} candidates tie for first place with {top_score} points."
+    else:
+        suggested = top["id"]
+        summary = f"One candidate leads with {top_score} points. Confirm the physical pressing separately."
+    rank = 0
+    last_score = None
+    for position, row in enumerate(ranked, 1):
+        if row["score"] != last_score:
+            rank = position
+            last_score = row["score"]
+        if row.get("barcode_conflict"):
+            decision = "Barcode conflict excludes this candidate from suggestion."
+        elif rank > 1:
+            decision = f"The highest-ranked candidate scored {top_score} points."
+        elif suggested == row["id"]:
+            decision = "Suggested for review as the unique highest-scoring candidate."
+        else:
+            decision = summary
+        row["ranking"].update(rank=rank, decision=decision)
+    return suggested, summary
+
+
 def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discogs_release=""):
     if not musicbrainz.lookup_enabled():
         raise ValueError("MusicBrainz lookup is disabled")
@@ -90,7 +142,7 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
                 continue
             row = candidates.setdefault(release_id, {"id": release_id, "sources": set()})
             row["sources"].add(source)
-            for field in ("title", "artist", "labels", "barcode", "country", "date", "formats"):
+            for field in ("title", "artist", "labels", "barcode", "country", "date", "formats", "annotation"):
                 if release.get(field):
                     row[field] = release[field]
 
@@ -135,12 +187,12 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
             continue
         sources = row["sources"]
         labels = row.get("labels", [])
-        cat_matches = bool(catalog and any(
-            _normalized_catalog(item.get("catalog_number")) == _normalized_catalog(catalog)
-            for item in labels
-        ))
-        barcode_matches = bool(barcode and _digits(row.get("barcode")) == barcode)
-        if barcode and row.get("barcode") and not barcode_matches:
+        catalog_detail = _musicbrainz_identifier(
+            catalog, [item.get("catalog_number") for item in labels], _normalized_catalog)
+        barcode_detail = _musicbrainz_identifier(barcode, [row.get("barcode")], _digits)
+        cat_matches = catalog_detail["status"] in {"exact", "normalized"}
+        barcode_matches = barcode_detail["status"] in {"exact", "normalized"}
+        if barcode_detail["status"] == "differs":
             row["barcode_conflict"] = True
         references = []
         for item in discogs:
@@ -150,35 +202,70 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
             if linked or shared:
                 references.append({**item, "link": "MusicBrainz URL relation" if linked else
                                    "Shared artist, title, barcode and catalog number"})
-        supported = any(
+        variants = [variant for item in references for variant in item.get("variants", [])]
+        telephone_like = bool(re.fullmatch(r"0\d{1,4}[ .-]\d{3,4}[ .-]\d{3,4}", matrix))
+        supported = bool(matrix) and not telephone_like and any(
             all(value == "matches" for value in variant["comparison"].values())
             and "Matrix / Runout" in variant["comparison"]
             and variant["variant"] != "Unnumbered identifiers"
-            for item in references for variant in item.get("variants", [])
+            for variant in variants
         )
+        annotation = " ".join(row.pop("annotation", "").split())
+        matrix_phrase = re.escape(" ".join(matrix.split()))
+        annotation_match = matrix and not telephone_like and re.search(
+            r"(?<!\w)" + matrix_phrase + r"(?!\w)", annotation, re.I)
+        factors = [
+            {"reason": reason, "points": points}
+            for applies, reason, points in (
+                (supported, "One numbered Discogs variant matches every entered pressing identifier", 8),
+                (annotation_match, "MusicBrainz annotation contains the entered matrix", 6),
+                (references, "Discogs and MusicBrainz release evidence linked", 3),
+                (barcode_matches, "MusicBrainz barcode matches", 4),
+                (cat_matches, "MusicBrainz catalog number matches", 3),
+                ("disc_lookup" in sources, "Found by saved Disc ID/TOC lookup", 2),
+                (row.get("barcode_conflict"), "MusicBrainz barcode conflicts", -15),
+            ) if applies
+        ]
+        matrix_statuses = {
+            variant.get("identifier_details", {}).get("Matrix / Runout", {}).get(
+                "status", variant["comparison"].get("Matrix / Runout"))
+            for variant in variants
+        } - {None}
+        notes = []
+        if telephone_like:
+            notes.append("A telephone-like matrix marking is not scored as pressing evidence.")
+        elif matrix and not supported:
+            if matrix_statuses & {"matches", "exact", "normalized"}:
+                notes.append("The matrix matches a Discogs entry, but no numbered variant matches all entered identifiers.")
+            elif "partial" in matrix_statuses:
+                notes.append("Discogs shows a partial matrix match. No numbered variant confirms the full matrix.")
+            elif "differs" in matrix_statuses:
+                notes.append("The entered matrix differs from all documented matrices in the linked Discogs variants.")
+            else:
+                notes.append("No linked Discogs variant documents a matrix to compare.")
+        if "matrix_runout" in sources and not annotation_match and not telephone_like:
+            notes.append("Returned by MusicBrainz annotation search without an exact matrix phrase.")
         row.update({"discogs": references, "catalog_matches": cat_matches,
                     "barcode_matches": barcode_matches, "sources": sorted(sources),
-                    "score": (int(supported) * 8 + int("matrix_runout" in sources) * 6
-                              + int(bool(references)) * 3 + int(barcode_matches) * 4
-                              + int(cat_matches) * 3 + int("disc_lookup" in sources) * 2
-                              - int(row.get("barcode_conflict", False)) * 15)})
+                    "identifier_details": {"Catalog number": catalog_detail, "Barcode": barcode_detail},
+                    "ranking": {"factors": factors, "notes": notes},
+                    "score": sum(factor["points"] for factor in factors)})
         ranked.append(row)
     ranked.sort(key=lambda x: (-x["score"], x["id"]))
+    recommended, ranking_summary = _explain_ranking(ranked)
     ranked = ranked[:12]
-    recommended = (ranked[0]["id"] if ranked and ranked[0]["score"] >= 5
-                   and not ranked[0].get("barcode_conflict")
-                   and (len(ranked) == 1 or ranked[0]["score"] > ranked[1]["score"]) else None)
     try:
         edition_provenance.save(
             job_id, plan["disc_id"], "combined_search", ranked,
             identifiers={"catalog": catalog, "barcode": barcode, "matrix": matrix,
                          "mastering_sid": mastering_sid, "mould_sid": mould_sid,
                          "discogs_release": pinned},
-            suggested=recommended, notices=notices,
+            suggested=recommended, notices=notices, ranking_summary=ranking_summary,
         )
     except (ripping.RipError, OSError):
         notices.append("Edition search evidence could not be saved to the staging job.")
     return {"releases": ranked, "recommended": recommended, "notices": notices,
+            "ranking_summary": ranking_summary,
             "discogs_status": discogs_status, "discogs_count": len(discogs),
             "unlinked_discogs": [item for item in discogs if not any(
                 reference["id"] == item["id"]
