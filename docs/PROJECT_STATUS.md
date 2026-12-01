@@ -4,6 +4,12 @@
 
 See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer handoff](DEVELOPER_HANDOFF.md) for starting the next session.
 
+### CTDB Repair / Roxy Music
+
+- **Tower observation:** *Roxy Music*, job `4d800edef9a24f16b50aff9085b82c5f`, passed the local FLAC and hash checks. Four tracks had AccurateRip confirmation. CTDB returned `no_audio_match` at 0/276. This report came from the verifier before it recorded repairable parity entries.
+- **Implementation:** After a fresh CTDB check, RipReview lists repairable CTDB references for audio-only CDs with layouts matching their saved TOC. On approval, OSCAR uses the chosen reference, re-encodes separate split FLACs, protects AccurateRip-confirmed tracks, and independently reruns CTDB against the exact target. Successful output includes the CUE and a hash and provenance report in a new staging subfolder. It requires separate review before any archive use.
+- **Tower acceptance pending:** Verify the reference list, attempt repair if offered, and confirm the resulting output and source hashes. Alternatively, base Track Recovery on the second Optiarc job `0725bffd859d4208814526f2cbc7fed9`, which confirms tracks 1, 2, 4, 5 and 6. Run a selected-track diagnostic for tracks 3, 7, 8, 9 and 10 using the same physical disc in another drive. Track Recovery requires confirmation of the replacement tracks and independent whole-disc AccurateRip checks.
+
 ### Guided Go! edition review
 
 - **Tower observation:** *Sick & Twisted* started on insertion and reached archive review with 15 verified tracks and automatic CTDB 12/13. The accepted MusicBrainz release lacked a catalog number. Published SOURCES.txt shows only Disc ID/TOC edition lookup. The local web evidence classified Hardcore as band-level and no GENRE tag was applied.

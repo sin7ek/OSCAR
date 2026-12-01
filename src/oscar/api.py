@@ -4,6 +4,7 @@ import threading
 from contextlib import asynccontextmanager
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -477,6 +478,24 @@ def verify_staged_disc_with_ctdb(job_id: str, request: Request,
     _rip_auth(x_oscar_rip_token, request)
     try:
         return ctdb_verification.verify(job_id)
+    except (RipError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+class CtdbRepairRequest(BaseModel):
+    target_crc: str = Field(pattern=r"^[a-f0-9]{8}$")
+    confirmation: Literal["REPAIR_TO_SEPARATE_STAGING_COPY"]
+
+
+@app.post("/api/rip/jobs/{job_id}/ctdb-repair")
+def repair_staged_disc_with_ctdb(job_id: str, body: CtdbRepairRequest, request: Request,
+                                x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar import ctdb_repair
+    from oscar.ripping import RipError
+
+    _rip_auth(x_oscar_rip_token, request)
+    try:
+        return ctdb_repair.repair(job_id, body.target_crc)
     except (RipError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

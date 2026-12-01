@@ -21,12 +21,7 @@ _NAMESPACE = "http://db.cuetools.net/ns/mmd-1.0#"
 
 
 def parse_result(output):
-    if len(output) > 1_000_000 or b"<!DOCTYPE" in output.upper():
-        raise ValueError("Unexpected CTDB output")
-    root = ElementTree.fromstring(output)
-    result = root.find("verify_result")
-    if root.tag != f"{{{_NAMESPACE}}}ctdb" or result is None:
-        raise ValueError("No CTDB verification result")
+    result = _xml_result(output, "verify_result")
     status = result.get("status")
     if status == "not_found":
         return {"status": "not_found"}
@@ -36,8 +31,38 @@ def parse_result(output):
     total = int(result.attrib["total_entries"])
     if not 0 <= confidence <= total or total < 1:
         raise ValueError("Invalid CTDB confidence")
-    return {"status": "matched" if confidence else "no_audio_match",
-            "confidence": confidence, "total": total, "toc": result.get("toc")}
+    record = {"status": "matched" if confidence else "no_audio_match",
+              "confidence": confidence, "total": total, "toc": result.get("toc")}
+    entries = result.findall("entry")
+    if entries and not confidence:
+        targets = {}
+        for entry in entries:
+            repair = entry.find("repair")
+            crc = entry.get("crc", "").lower()
+            if (repair is None or entry.get("has_errors") != "true" or entry.get("can_recover") != "true"
+                    or not re.fullmatch(r"[a-f0-9]{8}", crc)):
+                continue
+            try:
+                confirmations = int(entry.attrib["conf"])
+                errors = int(repair.attrib["correctable_errors"])
+            except (KeyError, ValueError):
+                continue
+            sectors = repair.get("affected_sectors", "")[:1000]
+            if 0 < confirmations <= total and errors > 0:
+                targets.setdefault(crc, {"crc": crc, "confidence": confirmations,
+                                         "correctable_errors": errors, "affected_sectors": sectors})
+        record["repair_targets"] = sorted(targets.values(), key=lambda row: (-row["confidence"], row["crc"]))
+    return record
+
+
+def _xml_result(output, tag):
+    if len(output) > 1_000_000 or b"<!DOCTYPE" in output.upper():
+        raise ValueError("Unexpected CTDB output")
+    root = ElementTree.fromstring(output)
+    result = root.find(tag)
+    if root.tag != f"{{{_NAMESPACE}}}ctdb" or result is None:
+        raise ValueError("No CTDB " + tag)
+    return result
 
 
 _CUE_DIRECTIVE = re.compile(r"^[ \t]*(FILE|TRACK|INDEX|PREGAP|POSTGAP)\b", re.I)
@@ -127,8 +152,8 @@ _DATA_LOG_RECORD = re.compile(
 )
 
 
-def _check_audio_session(directory, refs, contents, toc):
-    """Confirm the CD-Extra audio-only CUE matches the drive's saved TOC."""
+def check_audio_geometry(directory, refs, contents, toc):
+    """Confirm the audio CUE and files match the drive's saved audio TOC."""
     try:
         first, last, leadout, *offsets = map(int, toc.split())
         if first != 1 or last != len(refs) or len(offsets) != last:
@@ -151,7 +176,7 @@ def _check_audio_session(directory, refs, contents, toc):
             raise ValueError("audio lead-out differs from the saved TOC")
         return offsets, leadout
     except (OSError, ValueError, AttributeError, MutagenError) as exc:
-        raise ripping.RipError("CTDB could not confirm the CD-Extra audio session against the saved TOC") from exc
+        raise ripping.RipError("CTDB could not confirm the audio layout against the saved TOC") from exc
 
 
 def _cd_extra_toc(directory, count, offsets, leadout):
@@ -222,7 +247,7 @@ def _inputs(job_id, directory):
             raise ripping.RipError("CUE files differ from the saved disc layout")
     disc_toc = None
     if layout == "cd_extra_audio_session":
-        offsets, leadout = _check_audio_session(directory, refs, contents, plan.get("toc_string"))
+        offsets, leadout = check_audio_geometry(directory, refs, contents, plan.get("toc_string") or "")
         disc_toc = _cd_extra_toc(directory, count, offsets, leadout)
         layout = "cd_extra_full_toc"
         if normalized is None:
@@ -336,6 +361,6 @@ def saved_evidence(job_id, directory):
                  or value.get("verifier_cue_sha256") !=
                  hashlib.sha256(normalized.encode("utf-8")).hexdigest()))):
         return None
-    result = {key: value[key] for key in ("status", "method", "confidence", "total", "toc", "trigger", "message", "cue_layout", "disc_toc", "verifier_cue_sha256")
+    result = {key: value[key] for key in ("status", "method", "confidence", "total", "toc", "trigger", "message", "cue_layout", "disc_toc", "verifier_cue_sha256", "repair_targets")
               if key in value}
     return result, hashlib.sha256(raw).hexdigest()

@@ -78,6 +78,12 @@ def next_step(job_id, phase, *, has_candidate=False):
                 result["tracks"] = affected
             return route("reread", "retry", "Read, integrity or AccurateRip issue on the listed tracks")
         if ctdb.get("status") == "no_audio_match":
+            unconfirmed = sorted({track["number"] for track in tracks
+                                  if type(track.get("number")) is int and 1 <= track["number"] <= 99
+                                  and not track.get("checks_passed")})
+            if 0 < len(unconfirmed) < report.get("expected_tracks", len(tracks)):
+                result["tracks"] = unconfirmed
+                return route("reread", "retry", "CTDB did not match. Retry tracks without AccurateRip confirmation.")
             return route("reread", "retry", "CTDB reference found; the staged audio did not match")
         if (tracks and report.get("ripping_errors") == 0
                 and len(tracks) == report.get("expected_tracks") == report.get("flac_count")

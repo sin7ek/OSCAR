@@ -1703,6 +1703,50 @@ document.getElementById('discogs-pressing-search').onclick=async(event)=>{
  finally{button.disabled=false}
 };
 
+function renderCtdbRepair(job,report,target){
+ if(report.status!=='no_audio_match')return;
+ if(report.cue_layout?.startsWith('cd_extra_')){
+  target.append(metadataElement('p','CTDB Repair currently requires an audio-only CD.'));
+  return;
+ }
+ if(!Array.isArray(report.repair_targets)){
+  target.append(metadataElement('p','Run CTDB verification again to check for repairable references.'));
+  return;
+ }
+ if(!report.repair_targets.length){
+  target.append(metadataElement('p','CTDB found no repairable reference. Try reading the unconfirmed tracks on another drive.'));
+  return;
+ }
+ const select=document.createElement('select');
+ for(const ref of report.repair_targets){
+  select.append(new Option(ref.crc+' · confidence '+ref.confidence+
+   ' · '+ref.correctable_errors+' correctable errors',ref.crc));
+ }
+ const label=metadataElement('label','CTDB repair reference');
+ label.append(select);
+ target.append(label);
+ const result=metadataElement('p','');
+ result.setAttribute('role','status');
+ const button=addGoAction(target,'Repair to a separate staging copy',async()=>{
+  if(!window.confirm('Repair this rip against CTDB reference '+select.value+' and verify a separate copy?'))return;
+  const headers=requestAuthHeaders('Repair staged CD audio with CTDB');
+  if(!headers)return;
+  button.disabled=true;
+  select.disabled=true;
+  result.textContent='Repairing and verifying the separate copy…';
+  try{
+   const data=await reviewRequest('/api/rip/jobs/'+job+'/ctdb-repair',headers,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({target_crc:select.value,confirmation:'REPAIR_TO_SEPARATE_STAGING_COPY'})
+   });
+   result.textContent='CTDB verified '+data.verification.confidence+'/'+data.verification.total+
+    ' · Changed tracks '+data.changed_tracks.join(', ')+' · Staging copy '+data.output_directory;
+  }catch(error){result.textContent='CTDB repair unavailable: '+error.message}
+  finally{button.disabled=false;select.disabled=false}
+ });
+ target.append(result);
+}
+
 async function verifyStagedCtdb(job,button,target){
  if(!/^[a-f0-9]{32}$/.test(job)){target.textContent='Enter a valid rip job ID.';return}
  const headers=requestAuthHeaders('Verify staged CD audio against CTDB');
@@ -1717,6 +1761,7 @@ async function verifyStagedCtdb(job,button,target){
    (data.cue_layout==='cd_extra_full_toc'?' · CD-Extra: full-disc TOC, audio verification only':
     data.cue_layout==='cd_extra_audio_session'?' · CD-Extra audio session only':'')+
    (data.message?' · '+data.message:'');
+  renderCtdbRepair(job,data,target);
  }catch(error){target.textContent='CTDB verification unavailable: '+error.message}
  finally{button.disabled=false}
 }
@@ -3823,6 +3868,13 @@ async function openTrackedReview(id, previousMessage='', expectedMedium=null){
   if(route?.action==='retry'){
    actions.append(metadataElement('p',route.reason+
     (route.tracks?.length?' · Tracks '+route.tracks.join(', '):'')));
+   if(route.ctdb==='no_audio_match'){
+    const report=await reviewRequest('/api/rip/jobs/'+id+'/verification',headers);
+    const ctdbResult=metadataElement('div','');
+    const verifyButton=addGoAction(actions,'Check CTDB repair references',()=>verifyStagedCtdb(id,verifyButton,ctdbResult));
+    actions.append(ctdbResult);
+    if(report.ctdb)renderCtdbRepair(id,report.ctdb,ctdbResult);
+   }
    await showRipReviewRetry(actions,job,headers);
    return;
   }
@@ -3841,6 +3893,11 @@ async function openTrackedReview(id, previousMessage='', expectedMedium=null){
    const ctdb=report.ctdb?' · CTDB: '+report.ctdb.status.replaceAll('_',' '):'';
    actions.append(metadataElement('p','Audio verification: '+report.status.replaceAll('_',' ')+ar+ctdb));
    const result=metadataElement('div','');
+   if(!report.ctdb){
+    const ctdbResult=metadataElement('div','');
+    const verifyButton=addGoAction(actions,'Verify this staged disc against CTDB',()=>verifyStagedCtdb(id,verifyButton,ctdbResult));
+    actions.append(ctdbResult);
+   }
    addGoAction(actions,'Reverify saved rip',()=>{
     if(window.confirm('Reverify this saved rip? The prior verification report is backed up.'))
      verifyExistingJob(id,result);

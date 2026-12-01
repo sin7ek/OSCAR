@@ -16,6 +16,8 @@ The Go! worklist reads the persistent job ledger and saved extraction evidence. 
 
 Unattended re-reads and automatic recovery remain future increments. RipReview neither changes verification and publication policy nor starts another physical read merely because an issue was detected.
 
+After a CTDB audio mismatch, **Check CTDB repair references** lists the targets for which CTDB has parity and marks the rip repairable. **Repair to a separate staging copy** requires local FLAC and hash checks and an explicitly selected target. OSCAR checks the saved TOC, preserves confirmed track audio and verifies the repaired split FLACs against the exact CTDB reference. The separate output includes CUE and repair provenance. For tracks still needing another read, RipReview can prefill the diagnostic and Track Recovery.
+
 ### Advanced review handoffs
 
 Review provides prefilled handoffs from a verified rip to metadata preview, tagged-copy inspection and read-only archive preview. Guided Disc ID attachment uses operator confirmation on MusicBrainz. Go! records independent CTDB evidence for eligible full-disc rips and includes it in the archive provenance.
