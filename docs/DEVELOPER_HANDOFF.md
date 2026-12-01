@@ -51,6 +51,8 @@ For first-time installs, the current Compose example is a draft. The reviewed on
 
 ## Next development priority: Go! identification and genre review
 
+The [pressing comparison and ranking explanation](PROJECT_STATUS.md#go-pressing-comparison-and-ranking) is implemented. Rerun the Roxy Music and Boombastic searches on Tower to validate provider results, rankings and archive preview.
+
 See the [2026-11-29 Shaggy fixture and acceptance criteria](PROJECT_STATUS.md#pending-go-physical-identification-and-genre-review--2026-11-29). Implement the Disc identification panel, complete physical identifier capture, variant-aware matching, CTDB diagnostics and scope-aware canonical genre review with API and archive provenance. Pending implementation and Tower acceptance.
 
 The [SOURCES.txt follow-up](PROJECT_STATUS.md#sourcestxt-follow-up--observed-tower-evidence) adds four acceptance requirements: candidate-ranking explanations, verified final genre readback with per-genre provenance, actual extraction drive/firmware/offset/ripper settings, and complete available disc identifiers/TOC. Use the Boombastic report as regression evidence; preserve historical unknowns and existing publication integrity. Pending implementation, CI and Tower acceptance.

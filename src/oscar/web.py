@@ -1694,10 +1694,7 @@ document.getElementById('discogs-pressing-search').onclick=async(event)=>{
    link.href='https://www.discogs.com/release/'+release.id;
    link.target='_blank';link.rel='noopener noreferrer';
    const row=metadataElement('p','');row.append(link);target.append(row);
-   for(const item of release.variants){
-    target.append(metadataElement('p',item.variant+' · '+Object.entries(item.comparison)
-     .map(([field,status])=>field+' '+status.replaceAll('_',' ')).join(' · ')));
-   }
+   for(const item of release.variants)renderPressingVariant(target,item);
   }
  }catch(error){target.textContent='Discogs comparison unavailable: '+error.message}
  finally{button.disabled=false}
@@ -1763,6 +1760,28 @@ function renderCtdbRepair(job,report,target){
   finally{button.disabled=false;select.disabled=false}
  });
  target.append(result);
+}
+
+function renderPressingIdentifiers(target, details){
+ const rows=Object.entries(details||{}).filter(([,detail])=>detail.status!=='not_entered');
+ if(!rows.length)return;
+ const list=metadataElement('ul','');
+ for(const [name,detail] of rows){
+  list.append(metadataElement('li',[name+' · '+detail.status.replaceAll('_',' '),
+   'Entered '+detail.observed,
+   'Documented '+(detail.documented.join(' | ')||'—')].join(' · ')));
+ }
+ target.append(list);
+}
+
+function renderPressingVariant(target,variant){
+ if(!variant.identifier_details){
+  target.append(metadataElement('p',variant.variant+' · '+Object.entries(variant.comparison)
+   .map(([key,value])=>key+' '+value.replaceAll('_',' ')).join(' · ')));
+  return;
+ }
+ target.append(metadataElement('p',variant.variant));
+ renderPressingIdentifiers(target,variant.identifier_details);
 }
 
 async function verifyStagedCtdb(job,button,target){
@@ -4087,8 +4106,7 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
      }
     }
    }
-   results.replaceChildren(metadataElement('p',data.recommended?
-    'Suggested edition for review':'No single edition stands out. Review the candidates.'));
+   results.replaceChildren(metadataElement('p',data.ranking_summary||'Review the candidates.'));
    const discogsStatus={
     searched:'Discogs searched · '+data.discogs_count+' CD release(s) inspected',
     needs_identifiers:'Discogs needs a printed catalog number, barcode, or known release ID.',
@@ -4104,14 +4122,18 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
      .filter(Boolean).join(' · '));
     link.href='https://musicbrainz.org/release/'+release.id;
     link.target='_blank';link.rel='noopener noreferrer';
-    row.append(link,metadataElement('p',[
-     release.id===data.recommended?'Suggested for review':'',
-     release.catalog_matches?'Catalog matches':'',
-     release.barcode_matches?'Barcode matches':'',
-     release.barcode_conflict?'Barcode differs':'',
-     release.sources.includes('disc_lookup')?'Found by saved disc lookup':'',
-     release.sources.includes('matrix_runout')?'Matrix found in MusicBrainz annotation':''
-    ].filter(Boolean).join(' · ')));
+    row.append(link);
+    if(release.ranking){
+     const ranking=release.ranking;
+     row.append(metadataElement('p','Rank #'+ranking.rank+' · '+release.score+' points · '+ranking.decision));
+     const factors=metadataElement('ul','');
+     for(const factor of ranking.factors){
+      factors.append(metadataElement('li',(factor.points>0?'+':'')+factor.points+' '+factor.reason));
+     }
+     if(factors.children.length)row.append(factors);
+     for(const note of ranking.notes)row.append(metadataElement('p',note));
+    }
+    renderPressingIdentifiers(row,release.identifier_details);
     for(const reference of release.discogs){
      const discogs=metadataElement('a','Discogs '+reference.id+' · '+reference.link+
       (reference.country?' · '+reference.country:''));
@@ -4126,10 +4148,7 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
       row.append(metadataElement('p','Release country differs: MusicBrainz '+country+
        ' · Discogs '+reference.country+'. Compare the edition and distribution evidence.'));
      }
-     for(const variant of reference.variants){
-      row.append(metadataElement('p',variant.variant+' · '+Object.entries(variant.comparison)
-       .map(([key,value])=>key+' '+value.replaceAll('_',' ')).join(' · ')));
-     }
+     for(const variant of reference.variants)renderPressingVariant(row,variant);
     }
     const select=releaseSelect;
     if(select&&Array.from(select.options).some(option=>option.value===release.id)){
@@ -4151,10 +4170,7 @@ function renderGoPhysicalFields(output, job, selectedRelease, releaseSelect=null
     link.href='https://www.discogs.com/release/'+item.id;
     link.target='_blank';link.rel='noopener noreferrer';
     const row=metadataElement('div','');row.append(link);
-    for(const variant of item.variants){
-     row.append(metadataElement('p',variant.variant+' · '+Object.entries(variant.comparison)
-      .map(([key,value])=>key+' '+value.replaceAll('_',' ')).join(' · ')));
-    }
+    for(const variant of item.variants)renderPressingVariant(row,variant);
     results.append(row);
    }
   }catch(error){if(generation===searchGeneration)results.textContent='Edition search unavailable: '+error.message}

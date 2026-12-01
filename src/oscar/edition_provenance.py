@@ -15,7 +15,8 @@ _FIELDS = {"catalog": "Catalog number", "barcode": "Barcode", "matrix": "Matrix/
            "discogs_release": "Entered Discogs release ID"}
 
 
-def save(job_id, disc_id, method, releases, *, identifiers=None, suggested=None, notices=()):
+def save(job_id, disc_id, method, releases, *, identifiers=None, suggested=None, notices=(),
+         ranking_summary=None):
     """Save a bounded snapshot of the comparisons, excluding raw provider responses."""
     directory = verification._safe_job(job_id)
     candidates = {}
@@ -35,11 +36,24 @@ def save(job_id, disc_id, method, releases, *, identifiers=None, suggested=None,
                 for ref in release.get("discogs", [])[:20]
             ],
         }
+        if release.get("ranking"):
+            candidates[release_id.lower()].update(
+                ranking={**release["ranking"], "score": release["score"]},
+                identifier_details=release["identifier_details"],
+            )
     report = {"job_id": job_id, "disc_id": disc_id, "method": method,
               "identifiers": {key: value for key, value in (identifiers or {}).items()
                               if key in _FIELDS and value},
               "suggested_release_id": suggested, "candidates": candidates,
               "notices": list(notices)[:20]}
+    if ranking_summary:
+        report["ranking_summary"] = ranking_summary
+    if len(json.dumps(report, ensure_ascii=False).encode()) > 1_900_000:
+        for candidate in candidates.values():
+            for ref in candidate["discogs"]:
+                ref["variants"] = [{key: value for key, value in variant.items()
+                                    if key != "identifier_details"} for variant in ref["variants"]]
+        report["notices"].append("Raw Discogs variant values exceeded the evidence size limit.")
     path = directory / _FILES[method]
     if path.is_file() and not path.is_symlink() and path.stat().st_size <= 2_000_000:
         try:
@@ -98,14 +112,17 @@ def for_release(directory, job_id, disc_id, release_id):
         try:
             evidence = report["candidates"].get(release_id.lower())
             if evidence is not None:
-                results.append({
+                result = {
                     "method": method, "searched_at": report["searched_at"],
                     "identifiers": report["identifiers"],
                     "suggested_for_review": (report["suggested_release_id"] or "").lower() == release_id.lower(),
                     "candidate_count": len(report["candidates"]),
                     "notices": report.get("notices", []),
                     **evidence,
-                })
+                }
+                if report.get("ranking_summary"):
+                    result["ranking_summary"] = report["ranking_summary"]
+                results.append(result)
         except (OSError, ValueError, AttributeError, TypeError, KeyError):
             continue
     return results or None
@@ -113,6 +130,15 @@ def for_release(directory, job_id, disc_id, release_id):
 
 def _line(value):
     return " ".join(str(value).split())
+
+
+def _render_identifiers(details):
+    for field, info in details.items():
+        if info["status"] == "not_entered":
+            continue
+        documented = " | ".join(map(_line, info["documented"])) or "not documented"
+        yield (f"{_line(field)}: {_line(info['status']).replace('_', ' ')} "
+               f"(entered {_line(info['observed'])} · documented {documented})")
 
 
 def render(searches):
@@ -126,6 +152,14 @@ def render(searches):
         if record["method"] == "combined_search":
             lines.append("Combined search suggested this candidate: " +
                          ("yes" if record["suggested_for_review"] else "no"))
+        if ranking := record.get("ranking"):
+            lines.append(f"Candidate rank: #{ranking['rank']} ({ranking['score']} points)")
+            if summary := record.get("ranking_summary"):
+                lines.append("Overall ranking: " + _line(summary))
+            lines.append("Ranking decision: " + _line(ranking["decision"]))
+            lines.extend(f"  {item['points']:+d} {_line(item['reason'])}" for item in ranking["factors"])
+            lines.extend("  " + _line(note) for note in ranking["notes"])
+        lines.extend(_render_identifiers(record.get("identifier_details", {})))
         for key, value in record["identifiers"].items():
             lines.append(f"{_FIELDS[key]} (operator input): {_line(value)}")
         if record["catalog_matches"]:
@@ -146,6 +180,8 @@ def render(searches):
                 comparison = ", ".join(f"{_line(field)} {_line(status).replace('_', ' ')}"
                                        for field, status in variant["comparison"].items())
                 lines.append(f"  {_line(variant['variant'])}: {comparison}")
+                lines.extend("    " + item for item in _render_identifiers(
+                    variant.get("identifier_details", {})))
         for notice in record["notices"]:
             lines.append("Lookup note: " + _line(notice))
     return lines

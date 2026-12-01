@@ -4,6 +4,12 @@
 
 See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer handoff](DEVELOPER_HANDOFF.md) for starting the next session.
 
+### Go! pressing comparison and ranking
+
+- **Implementation:** Combined identifier search explains candidate rank, contributing points, ties, barcode conflicts and missing evidence in Go!, the API and new archive previews. Discogs variants show the entered and documented strings together. A partial matrix or a telephone-like marking cannot earn the full variant bonus. A leading MusicBrainz candidate with a differing matrix still requires physical review.
+- **Regression fixtures:** The Roxy Music fixture ranks the linked candidate for its catalog and barcode while reporting the matrix difference. The Boombastic fixture compares the full matrix with an abbreviated documented value and explains a simulated tie. This tests the decision rules without claiming a fresh provider result.
+- **Tower acceptance pending:** Rerun identifier comparison for Roxy Music and Boombastic. Confirm that the actual ranking, variant statuses and provider data appear in Go! and Proposed SOURCES.txt. Previously published archives are outside this change.
+
 ### CTDB Repair / Roxy Music
 
 - **Tower observation:** *Roxy Music*, job `4d800edef9a24f16b50aff9085b82c5f`, passed the local FLAC and hash checks. Four tracks had AccurateRip confirmation. CTDB returned `no_audio_match` at 0/276. This report came from the verifier before it recorded repairable parity entries.
