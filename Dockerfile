@@ -64,6 +64,7 @@ RUN sample_dir="$(mktemp -d)" \
         -o "$sample_dir/test.flac" - \
     && trackverify -j 1 "$sample_dir/test.flac" \
     && "$OSCAR_CTDB_EXECUTABLE" | grep -q 'verify.*Verify against CTDB' \
+    && "$OSCAR_CTDB_EXECUTABLE" | grep -q 'repair.*Repair using CTDB parity' \
     && rm -r "$sample_dir"
 
 EXPOSE 8080
