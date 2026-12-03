@@ -15,7 +15,7 @@ from oscar.boxsets import cached_release_lookup
 from oscar import archive_revision as revision, collection_catalog as catalog
 
 FIELDS = ("LABEL", "GENRE", "RELEASECOUNTRY")
-MODES = (*FIELDS, "METADATA")
+MODES = (*FIELDS, "METADATA", "WORK")
 
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 
@@ -27,7 +27,7 @@ class BoxsetReviewError(ValueError):
 def preview(release_id, *, lookup=None, field="LABEL"):
     if field not in MODES:
         raise BoxsetReviewError("Unsupported coordinated migration field")
-    fields = FIELDS if field == "METADATA" else (field,)
+    fields = () if field == "WORK" else FIELDS if field == "METADATA" else (field,)
     if not isinstance(release_id, str) or not _UUID.fullmatch(release_id):
         raise BoxsetReviewError("A full MusicBrainz release UUID is required")
     root = catalog.archive_root()
@@ -100,6 +100,27 @@ def preview(release_id, *, lookup=None, field="LABEL"):
                               "fingerprint": approval["fingerprint"] if approval else None}
             if approval and approval["source_url"]:
                 reviewed[name]["source_url"] = approval["source_url"]
+        if field == "WORK":
+            for candidate in candidates:
+                scope, track, name, before, after = candidate
+                if scope != "track" or name not in scanner.WORK_DISPLAY_FIELDS or after != [] or not before:
+                    continue
+                accepted = [a for a in approvals if a["scope"] == "track" and a["track"] == track and a["field"] == name]
+                if len(accepted) > 1:
+                    raise BoxsetReviewError("Competing work approvals for one track")
+                approval = accepted[0] if accepted else None
+                if approval and (approval["archive_revision"] != snapshot["manifest_sha256"]
+                                 or approval["publish_id"] != snapshot["publish_id"]
+                                 or not scanner._matches_proposal(candidate, approval, genre_source)):
+                    raise BoxsetReviewError("Stale track work approval")
+                reviewed[f"track {track}: {name}"] = {
+                    "scope": "track", "track": track, "field": name,
+                    "before": before, "after": after,
+                    "status": "approved_for_review" if approval else "needs_operator_approval",
+                    "fingerprint": approval["fingerprint"] if approval else None}
+            expected = {v["fingerprint"] for v in reviewed.values() if v["fingerprint"]}
+            if any(a["field"] in scanner.WORK_DISPLAY_FIELDS and a["fingerprint"] not in expected for a in approvals):
+                raise BoxsetReviewError("Accepted work proposal is no longer supported by current evidence")
         disc = {
             "disc": row["disc_number"],
             "archive_path": str(leaf),
@@ -135,6 +156,9 @@ def preview(release_id, *, lookup=None, field="LABEL"):
     required = active if field == "METADATA" else fields
     ready = all(d["metadata"][name]["status"] in ("already_correct", "approved_for_review")
                 for d in result for name in required)
+    if field == "WORK":
+        active = ["WORK"] if any(v["fingerprint"] for d in result for v in d["metadata"].values()) else []
+        ready = all(v["status"] == "approved_for_review" for d in result for v in d["metadata"].values())
     actionable = ready and bool(active)
     enabled = os.environ.get("OSCAR_ENABLE_BOXSET_ARCHIVE_REVISIONS") == "1"
     fingerprint = hashlib.sha256(json.dumps({

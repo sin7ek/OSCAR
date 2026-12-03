@@ -1120,7 +1120,7 @@ def archive_revision_operations(request: Request,
 
 class ArchiveBoxsetPreviewRequest(BaseModel):
     release_id: str = Field(pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")
-    field: str = Field(default="LABEL", pattern=r"^(LABEL|GENRE|RELEASECOUNTRY|METADATA)$")
+    field: str = Field(default="LABEL", pattern=r"^(LABEL|GENRE|RELEASECOUNTRY|METADATA|WORK)$")
 
 
 @app.post("/api/collection/archive-revisions/boxset-preview")
@@ -1477,6 +1477,23 @@ def archive_metadata_decision(body: ArchiveMetadataDecisionRequest, request: Req
         return decide(body.fingerprint, body.choice)
     except (ScanError, CatalogError, MusicBrainzError, ValueError, OSError,
             KeyError, TypeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+class ArchiveWorkBatchRequest(BaseModel):
+    fingerprints: list[str] = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/collection/archive-metadata/accept-work-batch")
+def archive_work_batch(body: ArchiveWorkBatchRequest, request: Request,
+                       x_oscar_rip_token: str | None = Header(default=None)):
+    from oscar.archive_metadata_scan import accept_work_batch
+    from oscar.musicbrainz import MusicBrainzError
+    from oscar.collection_catalog import CatalogError
+    _rip_auth(x_oscar_rip_token, request)
+    try:
+        return accept_work_batch(body.fingerprints)
+    except (CatalogError, MusicBrainzError, ValueError, OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
