@@ -1004,3 +1004,35 @@ def test_go_genre_provider_route(monkeypatch, value, expected):
     monkeypatch.setenv("OSCAR_ENABLE_WEB_GENRE_EVIDENCE", "1")
     monkeypatch.setenv("OSCAR_GO_WEB_GENRE_PROVIDER", value)
     assert go_genre_evidence.provider() == expected
+
+
+def test_background_edition_lookup_waits_for_verified_rip_and_survives_503(rig, monkeypatch):
+    from oscar import go_edition_queue
+
+    monkeypatch.setenv("OSCAR_ENABLE_METADATA_WORKER", "1")
+    rig[1]["mode"] = "semi_automatic"
+    job_id = _finish(rig)
+    calls = []
+
+    def lookup(disc_id, toc):
+        calls.append(disc_id)
+        if len(calls) == 1:
+            raise go.musicbrainz.MusicBrainzError("MusicBrainz HTTP 503")
+        return {"releases": [{"id": RELEASE1, "title": "Album"}]}
+
+    monkeypatch.setattr(go.musicbrainz, "lookup_releases", lookup)
+    assert go_edition_queue.process_one(now=100)
+    assert not calls
+    rig[2]["status"] = "checks_passed"
+    assert go.advance(job_id)["action"] == "edition_lookup_pending"
+    assert not calls
+    assert go_edition_queue.process_one(now=130)
+    assert ledger.refresh(job_id)["edition_lookup_status"] == "retrying"
+    assert not go_edition_queue.process_one(now=219)
+    assert go_edition_queue.process_one(now=220)
+    result = go.advance(job_id)
+    assert result["release_id"] == RELEASE1
+    assert result["action"] == "semi_release_review"
+    assert not result["workflow"]["accepted_release_id"]
+    assert not list(rig[0].rglob("metadata-copy-*"))
+    assert not go_edition_queue.process_one(now=500)

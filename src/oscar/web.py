@@ -4744,7 +4744,7 @@ async function goAdvance(){
    renderGoPhysicalFields(output,id,()=>select.value);
   }
   if(data.action==='semi_release_review' ||
-     (data.action==='missing_release' && state.identification_mode==='semi_automatic')){
+     (['missing_release','edition_lookup_pending'].includes(data.action) && state.identification_mode==='semi_automatic')){
    renderSemiReleaseSelection(output,id,data,goAdvance,goAdvance);
   }
   if(data.action==='genre_review'||(data.action==='genre_search_running'&&state.identification_mode==='semi_automatic')){

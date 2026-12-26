@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from oscar import verification
+from oscar import ripping, verification
 from oscar.boxsets import RELEASE_ID
 
 
@@ -46,6 +46,12 @@ def save(job_id, disc_id, method, releases, *, identifiers=None, suggested=None,
                               if key in _FIELDS and value},
               "suggested_release_id": suggested, "candidates": candidates,
               "notices": list(notices)[:20]}
+    if method == "disc_lookup":
+        report["release_summaries"] = [
+            {key: release[key] for key in ("id", "title", "artist", "labels", "barcode",
+                                          "country", "date", "discogs_release_ids") if key in release}
+            for release in releases[:250] if release.get("id") in candidates
+        ]
     if ranking_summary:
         report["ranking_summary"] = ranking_summary
     if len(json.dumps(report, ensure_ascii=False).encode()) > 1_900_000:
@@ -89,6 +95,14 @@ def _read(directory, job_id, disc_id, method):
     except (OSError, ValueError, AttributeError):
         pass
     return None
+
+
+def saved_disc_candidates(job_id, disc_id):
+    try:
+        report = _read(verification._safe_job(job_id), job_id, disc_id, "disc_lookup") or {}
+    except (OSError, ripping.RipError):
+        return None
+    return report.get("release_summaries")
 
 
 def saved_identifiers(job_id, disc_id):

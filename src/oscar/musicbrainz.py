@@ -21,6 +21,30 @@ class MusicBrainzError(RuntimeError):
     pass
 
 
+def is_transient_error(error):
+    return str(error) in {
+        "MusicBrainz temporarily unavailable (cooldown)", "Could not obtain MusicBrainz response",
+        "MusicBrainz HTTP 429", "MusicBrainz HTTP 500", "MusicBrainz HTTP 502",
+        "MusicBrainz HTTP 503", "MusicBrainz HTTP 504",
+    }
+
+
+def _documented_discogs_ids(release):
+    from oscar import discogs_readonly
+
+    ids = set()
+    for relation in release.get("relations", []):
+        resource = (relation.get("url") or {}).get("resource")
+        if not isinstance(resource, str) or not resource.startswith("https://"):
+            continue
+        try:
+            if discogs_id := discogs_readonly.pressing_release_id(resource):
+                ids.add(discogs_id)
+        except discogs_readonly.DiscogsError:
+            continue
+    return sorted(ids)
+
+
 def lookup_releases(disc_id: str, toc: str, opener=None) -> dict:
     """Return unranked release candidates; a Disc ID may match many editions."""
     import re
@@ -32,7 +56,7 @@ def lookup_releases(disc_id: str, toc: str, opener=None) -> dict:
            urllib.parse.quote(disc_id, safe="") + "?" +
            urllib.parse.urlencode({
                "toc": toc,
-               "inc": "artist-credits+labels+release-groups",
+               "inc": "artist-credits+labels+release-groups+release-rels+url-rels",
                "cdstubs": "no",
                "fmt": "json",
            }))
@@ -70,6 +94,7 @@ def lookup_releases(disc_id: str, toc: str, opener=None) -> dict:
             "country": release.get("country"),
             "barcode": release.get("barcode"),
             "labels": labels,
+            "discogs_release_ids": _documented_discogs_ids(release),
         })
     return {
         "disc_id": disc_id,

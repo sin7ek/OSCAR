@@ -49,6 +49,8 @@ Collection can propose an explicitly approved `GENRE=Classical` write from a ver
 
 For first-time installs, the current Compose example is a draft. The reviewed onboarding guide and a fresh storage-layout acceptance test remain open.
 
+**Batch edition lookup:** With the existing metadata worker enabled, verified Semi Automatic jobs look up MusicBrainz in the background and retry temporary failures. The Go! identifier comparison can reuse saved Disc ID evidence. A direct MusicBrainz URL relationship to a matching Discogs variant outranks an otherwise comparable shared-identifier candidate. See the [batch acceptance checks](PROJECT_STATUS.md#batch-edition-lookup-and-retry).
+
 ## Next development priority: Go! identification and genre review
 
 The [pressing comparison and ranking explanation](PROJECT_STATUS.md#go-pressing-comparison-and-ranking) is implemented. Rerun the Roxy Music and Boombastic searches on Tower to validate provider results, rankings and archive preview.

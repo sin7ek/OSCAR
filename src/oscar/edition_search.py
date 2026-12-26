@@ -114,6 +114,13 @@ def _explain_ranking(ranked):
     return suggested, summary
 
 
+def _variant_matches(matrix, variant):
+    comparison = variant["comparison"]
+    return (bool(matrix) and comparison.get("Matrix / Runout") == "matches"
+            and variant["variant"] != "Unnumbered identifiers"
+            and all(value == "matches" for value in comparison.values()))
+
+
 def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discogs_release=""):
     if not musicbrainz.lookup_enabled():
         raise ValueError("MusicBrainz lookup is disabled")
@@ -142,14 +149,18 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
                 continue
             row = candidates.setdefault(release_id, {"id": release_id, "sources": set()})
             row["sources"].add(source)
-            for field in ("title", "artist", "labels", "barcode", "country", "date", "formats", "annotation"):
+            for field in ("title", "artist", "labels", "barcode", "country", "date", "formats", "annotation", "discogs_release_ids"):
                 if release.get(field):
                     row[field] = release[field]
 
-    try:
-        add(musicbrainz.lookup_releases(plan["disc_id"], plan["toc_string"])["releases"], "disc_lookup")
-    except musicbrainz.MusicBrainzError as exc:
-        notices.append("MusicBrainz disc lookup: " + str(exc))
+    saved = edition_provenance.saved_disc_candidates(job_id, plan["disc_id"])
+    if saved is not None:
+        add(saved, "disc_lookup")
+    else:
+        try:
+            add(musicbrainz.lookup_releases(plan["disc_id"], plan["toc_string"])["releases"], "disc_lookup")
+        except musicbrainz.MusicBrainzError as exc:
+            notices.append("MusicBrainz disc lookup: " + str(exc))
     for field, value in (("barcode", barcode), ("catalog_number", catalog), ("matrix_runout", matrix)):
         if value:
             try:
@@ -172,7 +183,17 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
                 if found.get("truncated"):
                     notices.append("Discogs results were limited to 20 inspected releases. "
                                    "Enter a known Discogs release ID or URL to include it directly.")
-                links = _discogs_links([item["id"] for item in discogs])
+                # First retain forward URL relations returned with the Disc ID. A
+                # later provider failure must not discard that evidence.
+                for row in candidates.values():
+                    if row.get("discogs_release_ids"):
+                        links[row["id"]] = set(row["discogs_release_ids"])
+                unresolved = {item["id"] for item in discogs} - {
+                    discogs_id for ids in links.values() for discogs_id in ids
+                }
+                reverse = _discogs_links(sorted(unresolved))
+                for release_id, ids in reverse.items():
+                    links.setdefault(release_id, set()).update(ids)
             except (discogs_readonly.DiscogsError, musicbrainz.MusicBrainzError) as exc:
                 notices.append("Discogs cross-reference: " + str(exc))
         else:
@@ -202,14 +223,13 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
             if linked or shared:
                 references.append({**item, "link": "MusicBrainz URL relation" if linked else
                                    "Shared artist, title, barcode and catalog number"})
+        linked_pressing = any(
+            item["link"] == "MusicBrainz URL relation" and _variant_matches(matrix, variant)
+            for item in references for variant in item.get("variants", [])
+        )
         variants = [variant for item in references for variant in item.get("variants", [])]
         telephone_like = bool(re.fullmatch(r"0\d{1,4}[ .-]\d{3,4}[ .-]\d{3,4}", matrix))
-        supported = bool(matrix) and not telephone_like and any(
-            all(value == "matches" for value in variant["comparison"].values())
-            and "Matrix / Runout" in variant["comparison"]
-            and variant["variant"] != "Unnumbered identifiers"
-            for variant in variants
-        )
+        supported = not telephone_like and any(_variant_matches(matrix, variant) for variant in variants)
         annotation = " ".join(row.pop("annotation", "").split())
         matrix_phrase = re.escape(" ".join(matrix.split()))
         annotation_match = matrix and not telephone_like and re.search(
@@ -217,6 +237,8 @@ def search(job_id, *, catalog, barcode, matrix, mastering_sid, mould_sid, discog
         factors = [
             {"reason": reason, "points": points}
             for applies, reason, points in (
+                (linked_pressing and not telephone_like,
+                 "MusicBrainz directly links the Discogs release with the matching pressing", 5),
                 (supported, "One numbered Discogs variant matches every entered pressing identifier", 8),
                 (annotation_match, "MusicBrainz annotation contains the entered matrix", 6),
                 (references, "Discogs and MusicBrainz release evidence linked", 3),
