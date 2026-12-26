@@ -94,3 +94,50 @@ def test_explain_pressing_match_and_ranking(fixture, tmp_path, monkeypatch):
     assert "documented " + provider in provenance
     assert {"roxy": "differs from all", "boombastic": "partial matrix match",
             "telephone": "telephone-like matrix marking"}[fixture] in provenance
+
+
+def test_jagged_little_pill_direct_link_breaks_shared_identifiers_tie(monkeypatch, tmp_path):
+    from oscar import go_controller
+
+    selected = "fbf0a5ee-f9ef-3077-a38a-f990a1b9c8eb"
+    other = "0838ba20-a571-4b3c-8c0c-a31436d373b3"
+    release = {"title": "Jagged Little Pill", "artist": "Alanis Morissette",
+               "barcode": "093624590125", "labels": [{"catalog_number": "9362-45901-2"}]}
+    job, disc_id = "a" * 32, "2qmvzriCoOe3IioseaY0r.gkuLU-"
+    (tmp_path / ("oscar-" + job)).mkdir()
+    monkeypatch.setenv("OSCAR_RIP_ROOT", str(tmp_path))
+    monkeypatch.setenv("OSCAR_ENABLE_MUSICBRAINZ", "1")
+    monkeypatch.setenv("OSCAR_DISCOGS_PAT", "fixture-token")
+    monkeypatch.setattr(search.ripping, "status", lambda _: {
+        "status": "needs_verification", "disc_id": disc_id})
+    monkeypatch.setattr(go_controller, "_source_plan",
+                        lambda _: {"disc_id": disc_id, "toc_string": "1 13 450 150 300"})
+    assert search.musicbrainz._documented_discogs_ids({"relations": [
+        {"url": {"resource": "https://www.discogs.com/release/443973-Alanis-Morissette"}},
+        {"url": {"resource": "https://www.discogs.com/master/31513"}},
+    ]}) == [443973]
+    search.edition_provenance.save(job, disc_id, "disc_lookup", [
+        {**release, "id": selected, "discogs_release_ids": [443973]},
+        {**release, "id": other},
+    ])
+
+    def unavailable(*args, **kwargs):
+        raise search.musicbrainz.MusicBrainzError("MusicBrainz HTTP 503")
+
+    monkeypatch.setattr(search.musicbrainz, "lookup_releases", unavailable)
+    monkeypatch.setattr(search.musicbrainz, "search_release_candidates", unavailable)
+    monkeypatch.setattr(search, "_discogs_links", unavailable)
+    monkeypatch.setattr(search, "_discogs_candidates", lambda *_: {"releases": [{
+        "id": 443973, "title": "Jagged Little Pill", "artist": "Alanis Morissette",
+        "barcodes": ["093624590125"], "catalog_numbers": ["9362-45901-2"],
+        "variants": [{"variant": "Variant 14", "comparison": {
+            "Matrix / Runout": "matches", "Mastering SID Code": "matches", "Mould SID Code": "matches",
+        }}],
+    }]})
+    result = search.search(job, catalog="9362-45901-2", barcode="093624590125",
+                           matrix="936245901-2.2 WME", mastering_sid="IFPI L011",
+                           mould_sid="IFPI 0545", discogs_release="443973")
+    assert result["recommended"] == selected
+    assert {row["id"] for row in result["releases"]} == {selected, other}
+    assert result["releases"][0]["discogs"][0]["link"] == "MusicBrainz URL relation"
+    assert result["releases"][0]["score"] - result["releases"][1]["score"] == 5

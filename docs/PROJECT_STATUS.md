@@ -1,5 +1,12 @@
 # OSCAR — project work document
 
+## Batch edition lookup and retry
+
+- With `OSCAR_ENABLE_METADATA_WORKER=1` and MusicBrainz enabled, verified Semi Automatic Go! jobs are discovered off the UI request path. Temporary MusicBrainz failures retry with persistent backoff. Successful candidates wait for explicit operator acceptance.
+- Combined edition search reuses saved Disc ID results, including forward MusicBrainz release-to-Discogs relationships, during a provider outage. A numbered exact pressing corroborated by a direct release link gets an additional ranking factor.
+- Tower acceptance pending: leave Go! while a Semi Automatic rip finishes, reload the worklist, and confirm the candidate can be reviewed. When a temporary 503 occurs, confirm the same job recovers after service returns. Compare *Jagged Little Pill* using Discogs 443973 variant 14 and verify the link and ranking factor in the archive preview.
+- Opt-in LLM/web edition discovery and retry of already accepted metadata previews are follow-up work.
+
 ## Current status — 2026-11-29
 
 See the [dashboard](PROGRESS.md) for area-by-area maturity and the [developer handoff](DEVELOPER_HANDOFF.md) for starting the next session.

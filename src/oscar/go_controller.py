@@ -540,6 +540,25 @@ def advance(job_id, *, lookup=None, verify_start=None,
                 "release_id":workflow["proposed_release_id"],
                 "release_match_status":"INFERRED_NOT_PHYSICALLY_VERIFIED",
                 "message":"Review, accept or defer the proposed release; no metadata writes."}
+    from oscar import go_edition_queue
+    if (lookup is None and go_edition_queue.enabled()
+            and workflow["identification_mode"] == "semi_automatic"
+            and not workflow.get("archived_at")):
+        status = workflow["edition_lookup_status"]
+        if status == "unresolved":
+            return {"workflow": workflow, "action": "missing_release",
+                    "message": "No release found using the saved disc. Compare the printed identifiers."}
+        if status == "review_required":
+            return {"workflow": workflow, "action": "missing_release",
+                    "message": "Automatic edition lookup needs review. Compare the printed identifiers."}
+        message = ("MusicBrainz is temporarily unavailable. OSCAR will retry in the background."
+                   if status == "retrying" else "MusicBrainz lookup is queued in the background.")
+        return {"workflow": workflow, "action": "edition_lookup_pending",
+                "message": message + " You can rip another CD or compare the printed identifiers now."}
+    return _discover_release(job_id, workflow, rip, lookup=lookup)
+
+
+def _discover_release(job_id, workflow, rip, *, lookup=None):
     if not musicbrainz.lookup_enabled():
         return {"workflow":workflow, "action":"musicbrainz_disabled"}
     plan = _source_plan(job_id)

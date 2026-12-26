@@ -28,7 +28,10 @@ async def lifespan(app: FastAPI):
         worker = threading.Thread(target=worker_loop, args=(stop,),
                                   daemon=True, name="oscar-metadata-retry")
         workers.append(worker)
-    from oscar import cleanup
+    from oscar import cleanup, go_edition_queue
+    if go_edition_queue.enabled():
+        workers.append(threading.Thread(target=go_edition_queue.worker_loop, args=(stop,),
+                                        daemon=True, name="oscar-go-edition"))
     if cleanup._auto_days():
         workers.append(threading.Thread(target=cleanup.worker, args=(stop,), daemon=True,
                                         name="oscar-staging-cleanup"))

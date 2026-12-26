@@ -2,6 +2,8 @@
 
 Updated 2026-11-29. See the [work document](PROJECT_STATUS.md) for evidence and decisions and the [developer handoff](DEVELOPER_HANDOFF.md) for the next development session.
 
+Verified Semi Automatic jobs now have background edition discovery and durable retry. The combined search ranks a directly linked matching Discogs variant above equivalent shared-identifier matches. [Tower acceptance checklist](PROJECT_STATUS.md#batch-edition-lookup-and-retry).
+
 ## Progress by area
 
 Go! now explains edition search rankings and shows entered and documented matrix/SID values by Discogs variant. The Roxy Music and Boombastic simulations passed locally. [Tower acceptance checklist](PROJECT_STATUS.md#go-pressing-comparison-and-ranking)

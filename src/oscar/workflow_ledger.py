@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS workflow_jobs (
   archive_automatic INTEGER NOT NULL DEFAULT 0,
   archive_catalog_status TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS workflow_edition_lookup (
+  job_id TEXT PRIMARY KEY REFERENCES workflow_jobs(job_id),
+  status TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  next_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS workflow_genre_evidence (
   job_id TEXT PRIMARY KEY REFERENCES workflow_jobs(job_id),
   release_id TEXT NOT NULL,
@@ -174,6 +180,10 @@ def _view(db, job_id):
     result["has_genre_review"] = db.execute(
         "SELECT 1 FROM workflow_genre_evidence WHERE job_id=?", (job_id,)
     ).fetchone() is not None
+    result["edition_lookup_status"] = (
+        db.execute("SELECT status FROM workflow_edition_lookup WHERE job_id=?", (job_id,)).fetchone()
+        or ("queued",)
+    )[0]
     result["candidate_options"] = json.loads(result.get("candidate_options") or "[]")
     result["release_match_status"] = (
         "INFERRED_OPERATOR_ACCEPTED" if result.get("accepted_release_id")
@@ -385,12 +395,12 @@ def remember_semi_candidates(job_id, candidates, evidence):
         item = db.execute("SELECT * FROM workflow_jobs WHERE job_id=?", (job_id,)).fetchone()
         if not item or item["identification_mode"] != "semi_automatic" or item["phase"] != "RELEASE_REVIEW_PENDING":
             raise WorkflowError("Semi Automatic verified review is required")
-        if item["proposed_release_id"]:
+        if item["proposed_release_id"] or item["archived_at"]:
             return _view(db, job_id)
         stamp = _now()
         result = db.execute("""UPDATE workflow_jobs SET proposed_release_id=?,
             release_evidence=?,candidate_options=?,updated_at=?
-            WHERE job_id=? AND proposed_release_id='' AND phase='RELEASE_REVIEW_PENDING'""",
+            WHERE job_id=? AND proposed_release_id='' AND phase='RELEASE_REVIEW_PENDING' AND archived_at=''""",
             (safe[0]["release_id"], evidence, json.dumps(safe), stamp, job_id))
         if result.rowcount != 1:
             return _view(db, job_id)
@@ -753,7 +763,8 @@ def list_jobs(limit=100, *, include_archived=False, include_rip_review=False):
         rows = [dict(x) for x in db.execute(
             "SELECT job_id,disc_id,phase,identification_mode,secure_review_level,"
             "created_at,updated_at,proposed_release_id,accepted_release_id,"
-            "candidate_options,archived_at FROM workflow_jobs "
+            "candidate_options,archived_at,queue.status AS edition_lookup_status FROM workflow_jobs "
+            "LEFT JOIN workflow_edition_lookup queue USING (job_id) "
             "WHERE (? OR archived_at='') ORDER BY updated_at DESC LIMIT ?", (include_archived, limit))]
     from oscar import rip_review, rip_working_title
 
@@ -779,5 +790,11 @@ def list_jobs(limit=100, *, include_archived=False, include_rip_review=False):
         if include_rip_review:
             row["rip_review"] = rip_review.next_step(
                 row["job_id"], row["phase"], has_candidate=bool(selected))
+            if (not selected and row["phase"] == "RELEASE_REVIEW_PENDING"
+                    and row["edition_lookup_status"] in {"running", "retrying", "waiting"}
+                    and row["rip_review"]["action"] == "edition"):
+                row["rip_review"]["reason"] = (
+                    "MusicBrainz will retry in the background" if row["edition_lookup_status"] == "retrying"
+                    else "Finding MusicBrainz releases in the background")
     return {"jobs":rows, "engine_running":False,
             "notice":"Persistent Go archive reservations and safe reconciliation; no automatic retry after interruption."}
